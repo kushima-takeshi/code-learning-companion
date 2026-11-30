@@ -2,17 +2,37 @@ package learningrecord
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"log"
 	"time"
 )
+
+type ReviewMail struct {
+	To      string
+	Subject string
+	Body    string
+}
+
+type ReviewMailSender interface {
+	Send(ctx context.Context, mail ReviewMail) error
+}
+
+type ReviewNotificationDelivery struct {
+	Sender ReviewMailSender
+	To     string
+	AppURL string
+	Logf   func(string, ...any)
+}
 
 type reviewNotification struct {
 	userID   string
 	dueCount int
 }
 
-// LogDueReviewNotifications logs only the users newly recorded for this JST day.
-func (s *Service) LogDueReviewNotifications(ctx context.Context, now time.Time, appURL string, logf func(string, ...any)) error {
+// SendDueReviewNotifications records each user's JST day after SMTP accepts the message.
+func (s *Service) SendDueReviewNotifications(ctx context.Context, now time.Time, delivery ReviewNotificationDelivery) error {
 	tokyo, err := time.LoadLocation("Asia/Tokyo")
 	if err != nil {
 		return fmt.Errorf("load review notification time zone: %w", err)
@@ -22,37 +42,47 @@ func (s *Service) LogDueReviewNotifications(ctx context.Context, now time.Time, 
 		return nil
 	}
 
-	notifications, err := s.recordDueReviewNotifications(ctx, now, localNow.Format(time.DateOnly))
-	if err != nil {
+	notifiedOn := localNow.Format(time.DateOnly)
+	notifications, err := s.listDueReviewNotifications(ctx, now, notifiedOn)
+	if err != nil || len(notifications) == 0 {
 		return err
 	}
-	for _, notification := range notifications {
-		logf("review notification logged: user_id=%s due_count=%d app_url=%s", notification.userID, notification.dueCount, appURL)
+	if delivery.Logf == nil {
+		delivery.Logf = log.Printf
 	}
-	return nil
+	if delivery.Sender == nil || delivery.To == "" {
+		delivery.Logf("review notifications skipped: SMTP or recipient is not configured")
+		return nil
+	}
+
+	var sendErr error
+	for _, notification := range notifications {
+		if ctx.Err() != nil {
+			return errors.Join(sendErr, ctx.Err())
+		}
+		if err := s.sendReviewNotification(ctx, now, notifiedOn, notification, delivery); err != nil {
+			sendErr = errors.Join(sendErr, fmt.Errorf("review notification for user %s: %w", notification.userID, err))
+		}
+	}
+	return sendErr
 }
 
-func (s *Service) recordDueReviewNotifications(ctx context.Context, now time.Time, notifiedOn string) ([]reviewNotification, error) {
+func (s *Service) listDueReviewNotifications(ctx context.Context, now time.Time, notifiedOn string) ([]reviewNotification, error) {
 	const query = `
-		INSERT INTO review_notification_days (user_id, notified_on, due_count, logged_at)
-		SELECT record.user_id, $3::text::date, count(*), $2
+		SELECT record.user_id, count(*)
 		FROM learning_records AS record
 		CROSS JOIN LATERAL (` + nextReviewStage + `) AS next
 		WHERE record.created_at <= $1 AND ` + reviewDueAt + ` <= $2
+		  AND NOT EXISTS (
+			SELECT 1 FROM review_notification_days AS day
+			WHERE day.user_id = record.user_id AND day.notified_on = $3::text::date
+		  )
 		GROUP BY record.user_id
 		ORDER BY record.user_id
-		ON CONFLICT (user_id, notified_on) DO NOTHING
-		RETURNING user_id, due_count
 	`
-	tx, err := s.db.BeginTx(ctx, nil)
+	rows, err := s.db.QueryContext(ctx, query, now.Add(-firstReviewDelay), now, notifiedOn)
 	if err != nil {
-		return nil, fmt.Errorf("begin review notification recording: %w", err)
-	}
-	defer tx.Rollback()
-
-	rows, err := tx.QueryContext(ctx, query, now.Add(-firstReviewDelay), now, notifiedOn)
-	if err != nil {
-		return nil, fmt.Errorf("record review notifications: %w", err)
+		return nil, fmt.Errorf("select due review notifications: %w", err)
 	}
 	defer rows.Close()
 
@@ -67,11 +97,58 @@ func (s *Service) recordDueReviewNotifications(ctx context.Context, now time.Tim
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read review notifications: %w", err)
 	}
-	if err := rows.Close(); err != nil {
-		return nil, fmt.Errorf("close review notifications: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit review notifications: %w", err)
-	}
 	return notifications, nil
+}
+
+func (s *Service) sendReviewNotification(ctx context.Context, now time.Time, notifiedOn string, notification reviewNotification, delivery ReviewNotificationDelivery) error {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return fmt.Errorf("begin review notification: %w", err)
+	}
+	defer tx.Rollback()
+
+	var userID string
+	err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", notification.userID).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("lock review notification user: %w", err)
+	}
+
+	// A separate query sees any day committed while this transaction waited for the user lock.
+	var recorded bool
+	err = tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM review_notification_days WHERE user_id = $1 AND notified_on = $2::text::date
+		)
+	`, userID, notifiedOn).Scan(&recorded)
+	if err != nil {
+		return fmt.Errorf("check review notification day: %w", err)
+	}
+	if recorded {
+		return nil
+	}
+
+	if err := delivery.Sender.Send(ctx, ReviewMail{
+		To:      delivery.To,
+		Subject: "復習のお知らせ",
+		Body:    fmt.Sprintf("期限到来の復習: %d件\r\n%s\r\n", notification.dueCount, delivery.AppURL),
+	}); err != nil {
+		return fmt.Errorf("send review email: %w", err)
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO review_notification_days (user_id, notified_on, due_count, logged_at)
+		VALUES ($1, $2::text::date, $3, $4)
+		ON CONFLICT (user_id, notified_on) DO NOTHING
+	`, userID, notifiedOn, notification.dueCount, now)
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		delivery.Logf("review email sent but recording failed, may resend on the same day: user_id=%s day=%s error=%v", userID, notifiedOn, err)
+		return fmt.Errorf("record sent review email: %w", err)
+	}
+	return nil
 }

@@ -75,12 +75,25 @@ func main() {
 		log.Fatalf("initialize connection token management: %v", err)
 	}
 	learningRecords := learningrecord.New(database)
+	notificationDelivery := learningrecord.ReviewNotificationDelivery{
+		To: cfg.ReviewNotificationTo,
+		// 実送信でも、リンクにはCORSの許可元と同じフロントのURLを使う。
+		AppURL: cfg.CORSOrigin,
+	}
+	if cfg.SMTPHost != "" && cfg.SMTPFrom != "" && cfg.ReviewNotificationTo != "" {
+		notificationDelivery.Sender = learningrecord.SMTPReviewMailSender{
+			Host:     cfg.SMTPHost,
+			Port:     cfg.SMTPPort,
+			Username: cfg.SMTPUsername,
+			Password: cfg.SMTPPassword,
+			From:     cfg.SMTPFrom,
+			To:       cfg.ReviewNotificationTo,
+		}
+	}
 	go learningrecord.RunReviewNotificationSchedule(ctx, learningrecord.ReviewNotificationSchedule{
 		Interval: learningrecord.ReviewNotificationInterval,
 		Notify: func(ctx context.Context, now time.Time) error {
-			// 今は実送信せずログのみ。CORSの許可元はフロントのURLと同じ値になる。
-			// 実メール送信のPRで、専用設定を分けるか見直す。
-			return learningRecords.LogDueReviewNotifications(ctx, now, cfg.CORSOrigin, log.Printf)
+			return learningRecords.SendDueReviewNotifications(ctx, now, notificationDelivery)
 		},
 	})
 	learningRecordHandler := learningrecord.NewHandler(learningRecords)
