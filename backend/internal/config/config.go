@@ -18,6 +18,13 @@ type Config struct {
 	S3SecretKey string
 	S3Bucket    string
 	GitHubToken string
+
+	SMTPHost             string
+	SMTPPort             string
+	SMTPUsername         string
+	SMTPPassword         string
+	SMTPFrom             string
+	ReviewNotificationTo string
 }
 
 func Load() (Config, error) {
@@ -73,6 +80,12 @@ func Load() (Config, error) {
 
 	githubToken := os.Getenv("GITHUB_TOKEN")
 
+	smtpHost := os.Getenv("SMTP_HOST")
+	smtpPort := os.Getenv("SMTP_PORT")
+	if smtpHost != "" && smtpPort == "" {
+		smtpPort = "587"
+	}
+
 	return Config{
 		Port:               port,
 		DatabaseURL:        databaseURL,
@@ -85,5 +98,12 @@ func Load() (Config, error) {
 		S3SecretKey:        s3SecretKey,
 		S3Bucket:           s3Bucket,
 		GitHubToken:        githubToken,
+
+		SMTPHost:             smtpHost,
+		SMTPPort:             smtpPort,
+		SMTPUsername:         os.Getenv("SMTP_USERNAME"),
+		SMTPPassword:         os.Getenv("SMTP_PASSWORD"),
+		SMTPFrom:             os.Getenv("SMTP_FROM"),
+		ReviewNotificationTo: os.Getenv("REVIEW_NOTIFICATION_TO"),
 	}, nil
 }
