@@ -7,7 +7,7 @@ import (
 )
 
 // RegisterWebRoutes registers learning record and review routes behind a Web session.
-func (h *Handler) RegisterWebRoutes(mux *http.ServeMux, requireAuth func(http.Handler) http.Handler, trustedOrigin string) error {
+func (h *Handler) RegisterWebRoutes(mux *http.ServeMux, requireAuth func(http.Handler) http.Handler, trustedOrigin string, emailDelivery NotificationEmailDelivery) error {
 	protection := http.NewCrossOriginProtection()
 	if err := protection.AddTrustedOrigin(trustedOrigin); err != nil {
 		return err
@@ -34,6 +34,13 @@ func (h *Handler) RegisterWebRoutes(mux *http.ServeMux, requireAuth func(http.Ha
 	mux.Handle("GET /web/learning-records/{id}", protect(h.getWeb))
 	mux.Handle("POST /web/learning-records/{id}/reviews", protect(h.saveReview))
 	mux.Handle("GET /web/reviews/due", protect(h.listDueReviews))
+	mux.Handle("GET /web/notification-email", protect(h.getNotificationEmail))
+	mux.Handle("POST /web/notification-email", protect(func(w http.ResponseWriter, r *http.Request, userID string) {
+		h.registerNotificationEmail(w, r, userID, emailDelivery)
+	}))
+	mux.HandleFunc("GET "+notificationEmailConfirmPath, func(w http.ResponseWriter, r *http.Request) {
+		h.confirmNotificationEmail(w, r, trustedOrigin)
+	})
 	return nil
 }
 

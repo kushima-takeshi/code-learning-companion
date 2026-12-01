@@ -14,18 +14,29 @@ import (
 	"time"
 )
 
-type SMTPReviewMailSender struct {
+type SMTPMailSender struct {
 	Host     string
 	Port     string
 	Username string
 	Password string
 	From     string
-	To       string
+}
+
+type SMTPReviewMailSender struct {
+	SMTPMailSender
+	To string
 }
 
 func (s SMTPReviewMailSender) Send(ctx context.Context, message ReviewMail) error {
 	if message.To != s.To || !singleSMTPAddress(s.To) {
 		return fmt.Errorf("review email recipient must match the single configured address")
+	}
+	return s.SMTPMailSender.Send(ctx, message)
+}
+
+func (s SMTPMailSender) Send(ctx context.Context, message ReviewMail) error {
+	if !singleSMTPAddress(message.To) {
+		return fmt.Errorf("SMTP recipient must be a single email address")
 	}
 	if !singleSMTPAddress(s.From) {
 		return fmt.Errorf("SMTP_FROM must be a single email address")
@@ -60,7 +71,7 @@ func (s SMTPReviewMailSender) Send(ctx context.Context, message ReviewMail) erro
 	if err := client.Mail(s.From); err != nil {
 		return fmt.Errorf("set SMTP sender: %w", err)
 	}
-	if err := client.Rcpt(s.To); err != nil {
+	if err := client.Rcpt(message.To); err != nil {
 		return fmt.Errorf("set SMTP recipient: %w", err)
 	}
 
