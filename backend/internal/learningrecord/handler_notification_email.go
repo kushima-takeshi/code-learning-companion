@@ -59,6 +59,7 @@ func (h *Handler) confirmNotificationEmail(w http.ResponseWriter, r *http.Reques
 
 	result := "invalid"
 	if ok, err := h.service.confirmNotificationEmail(r.Context(), r.URL.Query().Get("token")); err != nil {
+		result = "error"
 		log.Print("could not confirm notification email")
 	} else if ok {
 		result = "verified"

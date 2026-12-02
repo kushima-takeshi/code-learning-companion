@@ -2,6 +2,7 @@ package learningrecord
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -332,6 +333,21 @@ func TestNotificationEmailHTTPIntegration(t *testing.T) {
 		if res.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("HEADの応答 = %d, want 405", res.Code)
 		}
+		f.confirm(token, "verified")
+	})
+
+	t.Run("confirmation error preserves token for retry", func(t *testing.T) {
+		f := newNotificationEmailTest(t, true)
+		token := f.registerAndReadToken(oldNotificationEmail, f.cookie)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, notificationAPIURL+notificationEmailConfirmPath+"?token="+url.QueryEscape(token), nil)
+		res := httptest.NewRecorder()
+		f.mux.ServeHTTP(res, req)
+		if res.Code != http.StatusFound || res.Header().Get("Location") != notificationAppURL+"/?notification_email=error" {
+			t.Fatalf("確認の内部エラー時の応答が違います: %d %v", res.Code, res.Header())
+		}
+
 		f.confirm(token, "verified")
 	})
 }
