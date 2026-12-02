@@ -221,12 +221,22 @@ func TestNotificationEmailHTTPIntegration(t *testing.T) {
 		current := f.registerAndReadToken(oldNotificationEmail, f.cookie)
 		f.confirm(stale, "invalid")
 		f.confirm(current, "verified")
-		f.registerAndReadToken(newNotificationEmail, f.cookie)
-		before := f.getState(f.cookie)
+		verified := f.getState(f.cookie)
+		pending := f.registerAndReadToken(newNotificationEmail, f.cookie)
 		f.now = f.now.Add(time.Hour)
 		res := f.register(oldNotificationEmail, f.cookie)
-		if res.Code != http.StatusOK || res.Body.String() != before.Body.String() || len(f.sender.mails) != 3 {
-			t.Fatalf("確認済みアドレスの再登録で状態または送信件数が変わりました: %d %s", res.Code, res.Body)
+		if res.Code != http.StatusOK || res.Body.String() != verified.Body.String() || len(f.sender.mails) != 3 {
+			t.Fatalf("確認待ちの取り消し後の状態または送信件数が違います: %d %s, mails = %d", res.Code, res.Body, len(f.sender.mails))
+		}
+		f.confirm(pending, "invalid")
+		after := f.getState(f.cookie)
+		if after.Code != http.StatusOK || after.Body.String() != verified.Body.String() {
+			t.Fatalf("取り消したリンクを開いた後の状態が違います: %d %s", after.Code, after.Body)
+		}
+		f.now = f.now.Add(time.Hour)
+		res = f.register(oldNotificationEmail, f.cookie)
+		if res.Code != http.StatusOK || res.Body.String() != verified.Body.String() || len(f.sender.mails) != 3 {
+			t.Fatalf("確認待ちのない再登録で状態または送信件数が変わりました: %d %s, mails = %d", res.Code, res.Body, len(f.sender.mails))
 		}
 	})
 

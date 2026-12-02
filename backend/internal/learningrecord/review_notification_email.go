@@ -72,6 +72,21 @@ func (s *Service) registerNotificationEmail(ctx context.Context, userID, email s
 		return notificationEmailState{}, err
 	}
 	if state.VerifiedEmail != nil && *state.VerifiedEmail == email {
+		if state.PendingEmail == nil {
+			return state, nil
+		}
+		state, err = scanNotificationEmailState(tx.QueryRowContext(ctx, `
+			UPDATE review_notification_emails
+			SET pending_email = NULL, pending_token_hash = NULL, pending_expires_at = NULL,
+			    pending_consented_at = NULL, updated_at = $2
+			WHERE user_id = $1
+			RETURNING `+notificationEmailStateColumns, userID, s.now().UTC()))
+		if err != nil {
+			return notificationEmailState{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return notificationEmailState{}, err
+		}
 		return state, nil
 	}
 	if delivery.Sender == nil {
