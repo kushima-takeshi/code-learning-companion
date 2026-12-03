@@ -45,7 +45,7 @@ func newReviewHTTP(t *testing.T, db *sql.DB, clock func() time.Time) http.Handle
 	service.now = clock
 	login := auth.NewHandler(config.Config{}, auth.NewStore(db))
 	mux := http.NewServeMux()
-	if err := NewHandler(service).RegisterWebRoutes(mux, login.RequireAPIAuth, "https://app.example"); err != nil {
+	if err := NewHandler(service).RegisterWebRoutes(mux, login.RequireAPIAuth, "https://app.example", NotificationEmailDelivery{}); err != nil {
 		t.Fatal(err)
 	}
 	return mux

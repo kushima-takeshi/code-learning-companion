@@ -42,7 +42,7 @@ func newListHTTP(t *testing.T, extraMigrations ...string) (*sql.DB, http.Handler
 	records := NewHandler(New(db))
 	records.RegisterRoutes(mux, tokens)
 	login := auth.NewHandler(config.Config{}, auth.NewStore(db))
-	if err := records.RegisterWebRoutes(mux, login.RequireAPIAuth, "https://app.example"); err != nil {
+	if err := records.RegisterWebRoutes(mux, login.RequireAPIAuth, "https://app.example", NotificationEmailDelivery{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := connectiontoken.NewHandler(tokens).RegisterRoutes(mux, login.RequireAuth, "https://app.example"); err != nil {

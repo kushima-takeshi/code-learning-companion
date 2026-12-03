@@ -21,10 +21,10 @@ func TestWebLearningRoutes(t *testing.T) {
 	records := NewHandler(nil)
 	login := auth.NewHandler(config.Config{}, nil)
 	mux := http.NewServeMux()
-	if err := records.RegisterWebRoutes(mux, login.RequireAPIAuth, "https://app.example/path"); err == nil {
+	if err := records.RegisterWebRoutes(mux, login.RequireAPIAuth, "https://app.example/path", NotificationEmailDelivery{}); err == nil {
 		t.Fatal("trusted origin must not contain a path")
 	}
-	if err := records.RegisterWebRoutes(mux, login.RequireAPIAuth, "https://app.example"); err != nil {
+	if err := records.RegisterWebRoutes(mux, login.RequireAPIAuth, "https://app.example", NotificationEmailDelivery{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/web/learning-records?limit=0", "/web/learning-records/invalid"} {

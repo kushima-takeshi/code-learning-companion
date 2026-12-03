@@ -31,4 +31,4 @@
 
 ## 未決
 
-[期限一覧の画面](due-reviews-screen.md)から取得する。[復習のメール通知](review-notification-log.md)は開発用の仮の宛先へのSMTP送信まで実装済み。同意・宛先確認済みのメールへの送信と配信停止は後続。ページ分割とインデックスは件数・負荷に応じて見直す。
+[期限一覧の画面](due-reviews-screen.md)から取得する。[復習のメール通知](review-notification-log.md)は開発用の仮の宛先へのSMTP送信まで実装済み。[宛先の登録・確認API](review-notification-email.md)を実装済み。確認済み宛先での日次送信と配信停止は後続。ページ分割とインデックスは件数・負荷に応じて見直す。

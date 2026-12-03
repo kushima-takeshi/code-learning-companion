@@ -80,14 +80,21 @@ func main() {
 		// 実送信でも、リンクにはCORSの許可元と同じフロントのURLを使う。
 		AppURL: cfg.CORSOrigin,
 	}
-	if cfg.SMTPHost != "" && cfg.SMTPFrom != "" && cfg.ReviewNotificationTo != "" {
-		notificationDelivery.Sender = learningrecord.SMTPReviewMailSender{
+	emailDelivery := learningrecord.NotificationEmailDelivery{APIPublicURL: cfg.APIPublicURL}
+	if cfg.SMTPHost != "" && cfg.SMTPFrom != "" {
+		smtpSender := learningrecord.SMTPMailSender{
 			Host:     cfg.SMTPHost,
 			Port:     cfg.SMTPPort,
 			Username: cfg.SMTPUsername,
 			Password: cfg.SMTPPassword,
 			From:     cfg.SMTPFrom,
-			To:       cfg.ReviewNotificationTo,
+		}
+		emailDelivery.Sender = smtpSender
+		if cfg.ReviewNotificationTo != "" {
+			notificationDelivery.Sender = learningrecord.SMTPReviewMailSender{
+				SMTPMailSender: smtpSender,
+				To:             cfg.ReviewNotificationTo,
+			}
 		}
 	}
 	go learningrecord.RunReviewNotificationSchedule(ctx, learningrecord.ReviewNotificationSchedule{
@@ -98,7 +105,7 @@ func main() {
 	})
 	learningRecordHandler := learningrecord.NewHandler(learningRecords)
 	learningRecordHandler.RegisterRoutes(mux, connectionTokens)
-	if err := learningRecordHandler.RegisterWebRoutes(mux, authHandler.RequireAPIAuth, cfg.CORSOrigin); err != nil {
+	if err := learningRecordHandler.RegisterWebRoutes(mux, authHandler.RequireAPIAuth, cfg.CORSOrigin, emailDelivery); err != nil {
 		log.Fatalf("initialize web learning records: %v", err)
 	}
 

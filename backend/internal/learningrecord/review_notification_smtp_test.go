@@ -18,7 +18,7 @@ func TestSMTPReviewMailSenderRejectsUnsafeRecipient(t *testing.T) {
 		{multiple, multiple},
 		{injected, injected},
 	} {
-		sender := SMTPReviewMailSender{To: tc.configured, From: "sender@example.test"}
+		sender := SMTPReviewMailSender{To: tc.configured}
 		err := sender.Send(t.Context(), ReviewMail{To: tc.to})
 		if err == nil || !strings.Contains(err.Error(), "single configured address") {
 			t.Errorf("宛先 %q の検証エラー = %v", tc.to, err)

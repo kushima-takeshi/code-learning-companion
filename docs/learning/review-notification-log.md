@@ -27,7 +27,7 @@ stateDiagram-v2
 2. `cmd/server/main.go:main` → `learningrecord/review_notification_schedule.go:RunReviewNotificationSchedule` → 同ファイルの `runReviewNotificationOnce`。起動直後と以降1時間ごとに通知を確認し、エラー時も次の間隔を待つ。停止コンテキストのキャンセルで終える。
 3. `learningrecord/review_notification_schedule.go:runReviewNotificationOnce` → `learningrecord/review_notification.go:Service.SendDueReviewNotifications`。08:00 JST以降に `Service.listDueReviewNotifications` を呼ぶ。PostgreSQLで、期限一覧と同じ `nextReviewStage` と `reviewDueAt` を使い、当日行がないユーザーごとの期限到来件数を読む。候補がいて設定が不足していればスキップをログに出す。
 4. `learningrecord/review_notification.go:Service.SendDueReviewNotifications` → 同ファイルの `Service.sendReviewNotification`。ユーザー行を `SELECT ... FOR UPDATE` でロックし、別のSELECTで当日行を再確認する。当日行がなければSMTPへ送り、成功時に同じトランザクションで `review_notification_days` に挿入してコミットする。失敗分をまとめて返すまでに、他の対象ユーザーの処理も続ける。
-5. `learningrecord/review_notification.go:Service.sendReviewNotification` → `learningrecord/review_notification_smtp.go:SMTPReviewMailSender.Send`。設定と一致する単一の宛先を検証し、SMTPがSTARTTLSを広告すれば暗号化する。ユーザー名とパスワードの両方があれば認証する。MIMEで日本語の件名とプレーンテキストの本文を組み立て、SMTPのDATAが受け付けられたら成功を返す。
+5. `learningrecord/review_notification.go:Service.sendReviewNotification` → `learningrecord/review_notification_smtp.go:SMTPReviewMailSender.Send`。設定と一致する単一の宛先を検証し、同ファイルの `SMTPMailSender.Send` へ渡す。SMTPがSTARTTLSを広告すれば暗号化する。ユーザー名とパスワードの両方があれば認証する。MIMEで日本語の件名とプレーンテキストの本文を組み立て、SMTPのDATAが受け付けられたら成功を返す。
 
 ## 関数ごとの表
 
@@ -58,4 +58,4 @@ SMTPは1025、受信箱のWeb UIは8025を使う。[MailpitのDocker設定](http
 
 ## 未決
 
-計画の「同意・宛先確認済みのメールへの送信」はこの段階では満たしていない。希望者の同意・宛先確認と、ほかの人へ送る前の配信停止は後続。退会時に送信記録まで削除するかは[仕様06](../specs/06-data-lifecycle.md#削除と失効)で未決。
+[登録・確認API](review-notification-email.md)は実装済み。日次通知は開発用の設定宛先1件へ送る。設定画面、配信停止、確認済み宛先への切り替え、復習停止・削除後の送信抑止は後続。退会時に送信記録まで削除するかは[仕様06](../specs/06-data-lifecycle.md#削除と失効)で未決。

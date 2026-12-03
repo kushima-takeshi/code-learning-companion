@@ -108,10 +108,17 @@ func TestSendDueReviewNotifications(t *testing.T) {
 	})
 
 	t.Run("only configured recipient", func(t *testing.T) {
-		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration)
+		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration, notificationEmailMigration)
 		for i := 1; i <= 2; i++ {
 			userID := listUser(t, db, i)
 			insertReviewRecord(t, db, uuid.NewString(), userID, morning.Add(-firstReviewDelay))
+			_, err := db.Exec(`
+				INSERT INTO review_notification_emails (user_id, verified_email, verified_at, consented_at, updated_at)
+				VALUES ($1, 'verified@example.test', $2, $2, $2)
+			`, userID, morning)
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 		sender := &reviewMailRecorder{}
 		delivery := notificationDelivery(sender)

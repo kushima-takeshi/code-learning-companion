@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 )
 
@@ -9,6 +10,7 @@ type Config struct {
 	Port               string
 	DatabaseURL        string
 	CORSOrigin         string
+	APIPublicURL       string
 	GitHubClientID     string
 	GitHubClientSecret string
 	GitHubCallbackURL  string
@@ -58,6 +60,11 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("GITHUB_CALLBACK_URL is required")
 	}
 
+	apiPublicURL, err := notificationAPIURL(os.Getenv("API_PUBLIC_URL"), githubCallbackURL)
+	if err != nil {
+		return Config{}, err
+	}
+
 	s3Endpoint := os.Getenv("S3_ENDPOINT")
 	if s3Endpoint == "" {
 		return Config{}, fmt.Errorf("S3_ENDPOINT is required")
@@ -90,6 +97,7 @@ func Load() (Config, error) {
 		Port:               port,
 		DatabaseURL:        databaseURL,
 		CORSOrigin:         corsOrigin,
+		APIPublicURL:       apiPublicURL,
 		GitHubClientID:     githubClientID,
 		GitHubClientSecret: githubClientSecret,
 		GitHubCallbackURL:  githubCallbackURL,
@@ -106,4 +114,22 @@ func Load() (Config, error) {
 		SMTPFrom:             os.Getenv("SMTP_FROM"),
 		ReviewNotificationTo: os.Getenv("REVIEW_NOTIFICATION_TO"),
 	}, nil
+}
+
+func notificationAPIURL(override, callback string) (string, error) {
+	name, value := "API_PUBLIC_URL", override
+	if override == "" {
+		name, value = "GITHUB_CALLBACK_URL", callback
+	}
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+		return "", fmt.Errorf("%s must be an absolute HTTP(S) URL", name)
+	}
+	if override == "" {
+		return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String(), nil
+	}
+	if u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("API_PUBLIC_URL cannot include a query or fragment")
+	}
+	return u.String(), nil
 }
