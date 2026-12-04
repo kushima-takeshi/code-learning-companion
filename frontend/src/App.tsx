@@ -9,7 +9,21 @@ import { ConnectionSection } from "./connection/ConnectionSection"
 import { DueReviewsSection } from "./learning/DueReviewsSection"
 import { LearningHistorySection } from "./learning/LearningHistorySection"
 import { LearningRecordDetailSection } from "./learning/LearningRecordDetailSection"
+import {
+  NotificationEmailConfirmationMessage,
+  NotificationEmailSection,
+  type NotificationEmailConfirmation,
+} from "./learning/NotificationEmailSection"
 
+function HomeNotificationEmail({
+  confirmation,
+  onSessionExpired,
+}: {
+  confirmation: NotificationEmailConfirmation | null
+  onSessionExpired: () => void
+}) {
+  return <NotificationEmailSection confirmation={confirmation} onSessionExpired={onSessionExpired} />
+}
 
 function App() {
   const [health, setHealth] = useState("loading")
@@ -29,9 +43,26 @@ function App() {
     useState<CreateSnapshotResponse | null>(null)
   const [pathname, setPathname] = useState(() => window.location.pathname)
   const detailId = pathname.match(/^\/learning-records\/([^/]+)\/?$/)?.[1]
-  const showHome = !authLoading && !authError && user !== null && detailId === undefined
+  const [confirmationParam] = useState(() =>
+    detailId === undefined ? new URLSearchParams(window.location.search).get("notification_email") : null,
+  )
+  const confirmation = confirmationParam === "verified" || confirmationParam === "invalid" || confirmationParam === "error"
+    ? confirmationParam
+    : null
+  const isHomeReady = !authLoading && !authError && detailId === undefined
+  const showHome = isHomeReady && user !== null
 
   const handleSessionExpired = useCallback(() => setUser(null), [])
+
+  useEffect(() => {
+    if (!isHomeReady || confirmationParam === null) return
+
+    const url = new URL(window.location.href)
+    if (url.searchParams.get("notification_email") !== confirmationParam) return
+
+    url.searchParams.delete("notification_email")
+    window.history.replaceState(window.history.state, "", url)
+  }, [isHomeReady, confirmationParam])
 
   useEffect(() => {
     const syncPathname = () => setPathname(window.location.pathname)
@@ -260,6 +291,8 @@ function App() {
             <p role="alert">ログインできませんでした</p>
           )}
 
+          {isHomeReady && <NotificationEmailConfirmationMessage confirmation={confirmation} />}
+
           <a href={`${apiBaseURL()}/auth/github/login`}>
             GitHubでログイン
           </a>
@@ -393,6 +426,11 @@ function App() {
             )}
           </section>
           <ConnectionSection />
+          <HomeNotificationEmail
+            key={`notification-email-${user.id}`}
+            confirmation={confirmation}
+            onSessionExpired={handleSessionExpired}
+          />
         </div>
       )}
     </main>
