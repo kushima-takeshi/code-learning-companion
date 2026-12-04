@@ -67,6 +67,7 @@ it("確認済みと確認待ちを並べ、端末の日時で期限を表示す�
 
   expect(await screen.findByText(`確認済み：${verified.verified_email}`)).toBeInTheDocument()
   expect(screen.getByText(`確認待ち：${pending.pending_email}`)).toBeInTheDocument()
+  expect(screen.queryByText(sent)).not.toBeInTheDocument()
   expect(screen.getByText(new Date(pending.pending_expires_at).toLocaleString()))
     .toHaveAttribute("datetime", pending.pending_expires_at)
   expect(screen.getByRole("textbox", { name: "メールアドレス" })).toHaveValue(pending.pending_email)
@@ -117,7 +118,8 @@ it("再送に失敗しても確認待ちと期限を残す", async () => {
   const user = userEvent.setup()
   renderSection()
 
-  expect(await screen.findByText(sent)).toBeInTheDocument()
+  expect(await screen.findByText(`確認待ち：${pending.pending_email}`)).toBeInTheDocument()
+  expect(screen.queryByText(sent)).not.toBeInTheDocument()
   await user.click(screen.getByRole("checkbox"))
   await user.click(screen.getByRole("button", { name: "確認メールを送る" }))
 

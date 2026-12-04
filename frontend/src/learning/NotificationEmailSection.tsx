@@ -41,6 +41,7 @@ export function NotificationEmailSection({
   const [consented, setConsented] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [sentAfterPost, setSentAfterPost] = useState(false)
   const requestSignal = useRef<AbortSignal | null>(null)
 
   useEffect(() => {
@@ -73,6 +74,7 @@ export function NotificationEmailSection({
 
     setSubmitting(true)
     setSubmitError(null)
+    setSentAfterPost(false)
     try {
       const state = await registerNotificationEmail(email, signal)
       if (signal.aborted) return
@@ -82,6 +84,7 @@ export function NotificationEmailSection({
       }
       setResult(state)
       setEmail(state.pending_email ?? "")
+      setSentAfterPost(Boolean(state.pending_email))
       setConsented(false)
     } catch (error: unknown) {
       if (!signal.aborted) setSubmitError(registrationErrorMessage(error))
@@ -116,7 +119,7 @@ export function NotificationEmailSection({
                   </time>
                 </p>
               )}
-              {!submitting && !submitError && (
+              {sentAfterPost && !submitting && !submitError && (
                 <p role="status">確認メールを送りました。24時間以内にリンクを開いてください。</p>
               )}
             </>
