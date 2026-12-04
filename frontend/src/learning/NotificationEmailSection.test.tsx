@@ -6,8 +6,10 @@ import { NotificationEmailSection } from "./NotificationEmailSection"
 const verified = { verified_email: "old@example.com" }
 const pending = {
   pending_email: "new@example.com",
-  pending_expires_at: "2026-12-05T02:00:00Z",
+  pending_expires_at: "2099-12-05T02:00:00Z",
 }
+const expiredPending = { ...pending, pending_expires_at: "2000-01-01T00:00:00Z" }
+const expired = "確認待ちの期限が切れました。もう一度送ってください"
 const sent = "確認メールを送りました。24時間以内にリンクを開いてください。"
 
 function installFetch(state: object, post?: () => Response) {
@@ -71,6 +73,41 @@ it("確認済みと確認待ちを並べ、端末の日時で期限を表示す�
   expect(screen.getByText(new Date(pending.pending_expires_at).toLocaleString()))
     .toHaveAttribute("datetime", pending.pending_expires_at)
   expect(screen.getByRole("textbox", { name: "メールアドレス" })).toHaveValue(pending.pending_email)
+})
+
+it("期限切れの確認待ちを再送できるようにし、確認済みのアドレスも表示する", async () => {
+  const post = vi.fn(() => Response.json({ ...verified, ...pending }))
+  installFetch({ ...verified, ...expiredPending }, post)
+  const user = userEvent.setup()
+  renderSection()
+
+  const message = await screen.findByText(expired)
+  expect(message).toHaveAttribute("role", "status")
+  expect(screen.getByText(`確認済み：${verified.verified_email}`)).toBeInTheDocument()
+  expect(screen.queryByText(/^確認待ち：/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/^期限：/)).not.toBeInTheDocument()
+  expect(screen.queryByText(sent)).not.toBeInTheDocument()
+  expect(screen.getByRole("textbox", { name: "メールアドレス" })).toHaveValue(pending.pending_email)
+
+  await user.click(screen.getByRole("checkbox"))
+  await user.click(screen.getByRole("button", { name: "確認メールを送る" }))
+
+  expect(await screen.findByText(sent)).toBeInTheDocument()
+  expect(screen.queryByText(expired)).not.toBeInTheDocument()
+  expect(post).toHaveBeenCalledTimes(1)
+})
+
+it("POST が成功しても応答の確認待ちが期限切れなら送信成功の案内を出さない", async () => {
+  installFetch(pending, () => Response.json(expiredPending))
+  const user = userEvent.setup()
+  renderSection()
+
+  await screen.findByText(`確認待ち：${pending.pending_email}`)
+  await user.click(screen.getByRole("checkbox"))
+  await user.click(screen.getByRole("button", { name: "確認メールを送る" }))
+
+  expect(await screen.findByText(expired)).toBeInTheDocument()
+  expect(screen.queryByText(sent)).not.toBeInTheDocument()
 })
 
 it("確認済みのアドレスを再登録して確認待ちが消えたときは確認済みだけを表示する", async () => {

@@ -123,9 +123,9 @@ describe("復習通知のメール", () => {
   })
 
   it.each([
-    { path: "/?auth_error=denied&notification_email=verified", loggedIn: false, authFailure: false, alert: "ログインできませんでした" },
     { path: "/?notification_email=verified", loggedIn: true, authFailure: true, alert: "failed to fetch current user: 500" },
     { path: "/learning-records/record-id?notification_email=verified", loggedIn: true, authFailure: false, alert: "学習記録を取得できませんでした" },
+    { path: "/learning-records/record-id?auth_error=denied&notification_email=verified", loggedIn: false, authFailure: false, alert: "ログインできませんでした" },
   ])("$path で認証または詳細の表示を優先し、欄の取得とクエリ消費をしない（$alert）", async ({ path, loggedIn, authFailure, alert }) => {
     window.history.replaceState(null, "", path)
     const notificationEmail = vi.fn(() => jsonResponse({}))
@@ -133,6 +133,7 @@ describe("復習通知のメール", () => {
     render(<App />)
 
     expect(await screen.findByRole("alert")).toHaveTextContent(alert)
+    expect(screen.queryByText("メールアドレスを確認しました。")).not.toBeInTheDocument()
     expect(screen.queryByRole("region", { name: heading })).not.toBeInTheDocument()
     expect(notificationEmail).not.toHaveBeenCalled()
     expect(new URLSearchParams(window.location.search).get("notification_email")).toBe("verified")
@@ -143,6 +144,41 @@ describe("復習通知のメール", () => {
     ["invalid", "この確認リンクは使えません。"],
     ["error", "確認できませんでした。時間をおいて、同じリンクをもう一度開いてください。"],
   ] as const
+
+  it.each(confirmationCases)("未ログインでも確認結果 %s を一度表示する", async (result, message) => {
+    window.history.replaceState(null, "", `/?notification_email=${result}&keep=1#home`)
+    const notificationEmail = vi.fn(() => jsonResponse({}))
+    installFetch({ loggedIn: false }, notificationEmail)
+    const { unmount } = render(<App />)
+
+    expect(screen.getByText("確認中")).toBeInTheDocument()
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).get("notification_email")).toBe(result)
+
+    expect(await screen.findByRole(result === "verified" ? "status" : "alert")).toHaveTextContent(message)
+    expect(screen.getByRole("link", { name: "GitHubでログイン" })).toBeInTheDocument()
+    expect(screen.queryByText(/ログインしてください/)).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: heading })).not.toBeInTheDocument()
+    expect(screen.queryByRole("textbox", { name: "メールアドレス" })).not.toBeInTheDocument()
+    expect(notificationEmail).not.toHaveBeenCalled()
+    expect(window.location.search).toBe("?keep=1")
+    expect(window.location.hash).toBe("#home")
+
+    unmount()
+    render(<App />)
+    expect(await screen.findByRole("link", { name: "GitHubでログイン" })).toBeInTheDocument()
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+  })
+
+  it("未ログインのホームでログイン失敗と確認結果を併記する", async () => {
+    window.history.replaceState(null, "", "/?auth_error=denied&notification_email=verified")
+    installFetch({ loggedIn: false })
+    render(<App />)
+
+    expect(await screen.findByRole("status")).toHaveTextContent("メールアドレスを確認しました。")
+    expect(screen.getByRole("alert")).toHaveTextContent("ログインできませんでした")
+    expect(window.location.search).toBe("?auth_error=denied")
+  })
 
   it.each(confirmationCases)("確認結果 %s を一度表示し、他のクエリとフラグメントを残す", async (result, message) => {
     window.history.replaceState(null, "", `/?notification_email=${result}&keep=1&auth_error=denied#home`)
@@ -170,6 +206,18 @@ describe("復習通知のメール", () => {
     expect(section.queryByRole("alert")).not.toBeInTheDocument()
     expect(section.queryByRole("status")).not.toBeInTheDocument()
     expect(window.location.search).toBe("")
+  })
+
+  it("未ログインのホームでも不明な確認結果は URL から取り除く", async () => {
+    window.history.replaceState(null, "", "/?notification_email=unknown&keep=1#home")
+    installFetch({ loggedIn: false })
+    render(<App />)
+
+    expect(await screen.findByRole("link", { name: "GitHubでログイン" })).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    expect(window.location.search).toBe("?keep=1")
+    expect(window.location.hash).toBe("#home")
   })
 
   it.each(["GET", "POST"])("%s の401でGitHubログインへ戻る", async (method) => {

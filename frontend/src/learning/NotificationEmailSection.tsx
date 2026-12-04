@@ -14,6 +14,20 @@ const confirmationMessages = {
   error: "確認できませんでした。時間をおいて、同じリンクをもう一度開いてください。",
 }
 
+export function NotificationEmailConfirmationMessage({
+  confirmation,
+}: {
+  confirmation: NotificationEmailConfirmation | null
+}) {
+  if (!confirmation) return null
+
+  return (
+    <p role={confirmation === "verified" ? "status" : "alert"}>
+      {confirmationMessages[confirmation]}
+    </p>
+  )
+}
+
 function registrationErrorMessage(error: unknown): string {
   switch (error instanceof Error ? error.message : "") {
     case "invalid_email":
@@ -93,22 +107,23 @@ export function NotificationEmailSection({
     }
   }
 
+  const pendingExpired = typeof result === "object" && result.pending_email &&
+    result.pending_expires_at && Date.parse(result.pending_expires_at) < Date.now()
+
   return (
     <section aria-labelledby="notification-email-heading" className="notification-email">
       <h2 id="notification-email-heading">復習通知のメール</h2>
 
-      {confirmation && (
-        <p role={confirmation === "verified" ? "status" : "alert"}>
-          {confirmationMessages[confirmation]}
-        </p>
-      )}
+      <NotificationEmailConfirmationMessage confirmation={confirmation} />
       {result === "loading" && <p role="status">メールの登録状態を読み込んでいます</p>}
       {result === "failed" && <p role="alert">メールの登録状態を取得できませんでした。</p>}
       {typeof result === "object" && (
         <>
           {!result.verified_email && !result.pending_email && <p>まだ登録されていません。</p>}
           {result.verified_email && <p>確認済み：{result.verified_email}</p>}
-          {result.pending_email && (
+          {result.pending_email && (pendingExpired ? (
+            <p role="status">確認待ちの期限が切れました。もう一度送ってください</p>
+          ) : (
             <>
               <p>確認待ち：{result.pending_email}</p>
               {result.pending_expires_at && (
@@ -123,7 +138,7 @@ export function NotificationEmailSection({
                 <p role="status">確認メールを送りました。24時間以内にリンクを開いてください。</p>
               )}
             </>
-          )}
+          ))}
 
           <form className="notification-email-form" onSubmit={handleSubmit}>
             <label htmlFor="notification-email-address">メールアドレス</label>
