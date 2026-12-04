@@ -37,6 +37,9 @@ function installFetch(
               changed_files: [],
             })
           : Response.json([])
+      case "/web/notification-email":
+        expect(init?.method ?? "GET").toBe("GET")
+        return Response.json({})
       case "/connection-tokens":
         return Response.json([])
       case "/web/learning-records":

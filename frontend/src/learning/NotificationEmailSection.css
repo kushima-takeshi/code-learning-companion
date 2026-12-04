@@ -1,0 +1,35 @@
+.notification-email {
+  max-width: 40rem;
+  margin: 1.25rem auto;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.notification-email p {
+  margin-block: 0.5rem;
+}
+
+.notification-email-form {
+  display: grid;
+  gap: 0.5rem;
+  margin-block-start: 1rem;
+}
+
+.notification-email-form input[type="email"] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.4rem 0.5rem;
+  font: inherit;
+}
+
+.notification-email-form input[type="checkbox"] {
+  margin-inline: 0 0.4rem;
+}
+
+.notification-email-form button {
+  justify-self: start;
+}

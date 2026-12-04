@@ -9,7 +9,24 @@ import { ConnectionSection } from "./connection/ConnectionSection"
 import { DueReviewsSection } from "./learning/DueReviewsSection"
 import { LearningHistorySection } from "./learning/LearningHistorySection"
 import { LearningRecordDetailSection } from "./learning/LearningRecordDetailSection"
+import { NotificationEmailSection, type NotificationEmailConfirmation } from "./learning/NotificationEmailSection"
 
+function HomeNotificationEmail({ onSessionExpired }: { onSessionExpired: () => void }) {
+  const [confirmation] = useState<NotificationEmailConfirmation | null>(() => {
+    const result = new URLSearchParams(window.location.search).get("notification_email")
+    return result === "verified" || result === "invalid" || result === "error" ? result : null
+  })
+
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    if (!url.searchParams.has("notification_email")) return
+
+    url.searchParams.delete("notification_email")
+    window.history.replaceState(window.history.state, "", url)
+  }, [])
+
+  return <NotificationEmailSection confirmation={confirmation} onSessionExpired={onSessionExpired} />
+}
 
 function App() {
   const [health, setHealth] = useState("loading")
@@ -393,6 +410,10 @@ function App() {
             )}
           </section>
           <ConnectionSection />
+          <HomeNotificationEmail
+            key={`notification-email-${user.id}`}
+            onSessionExpired={handleSessionExpired}
+          />
         </div>
       )}
     </main>

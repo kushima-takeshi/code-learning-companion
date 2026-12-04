@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import App from "./App"
@@ -21,10 +21,14 @@ function pathOf(input: RequestInfo | URL): string {
 }
 
 afterEach(() => {
+  window.history.replaceState(null, "", "/")
   vi.unstubAllGlobals()
 })
 
-function installFetch(session: { loggedIn: boolean }) {
+function installFetch(
+  session: { loggedIn: boolean; authFailure?: boolean },
+  notificationEmail: (init?: RequestInit) => Response = () => jsonResponse({}),
+) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -33,6 +37,7 @@ function installFetch(session: { loggedIn: boolean }) {
         return jsonResponse({ status: "ok" })
       }
       if (path === "/auth/me") {
+        if (session.authFailure) return jsonResponse({}, 500)
         if (!session.loggedIn) {
           return new Response(null, { status: 401 })
         }
@@ -56,8 +61,14 @@ function installFetch(session: { loggedIn: boolean }) {
       if (path === "/web/reviews/due") {
         return jsonResponse({ records: [] })
       }
+      if (path === "/web/notification-email") {
+        return notificationEmail(init)
+      }
       if (path === "/connection-tokens" && (!init || init.method === undefined)) {
         return jsonResponse([])
+      }
+      if (path === "/web/learning-records/record-id") {
+        return jsonResponse({ error: "internal_error" }, 500)
       }
       throw new Error(`unexpected fetch ${path}`)
     }),
@@ -95,5 +106,86 @@ describe("接続セクションの置き場所", () => {
     expect(
       screen.queryByRole("heading", { name: "AIツールの接続" }),
     ).not.toBeInTheDocument()
+  })
+})
+
+describe("復習通知のメール", () => {
+  const heading = "復習通知のメール"
+
+  it("ログイン後のホームで接続欄の下に表示する", async () => {
+    installFetch({ loggedIn: true })
+    render(<App />)
+
+    const section = await screen.findByRole("region", { name: heading })
+    const connection = screen.getByRole("heading", { name: "AIツールの接続" })
+    expect(connection.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(await within(section).findByText("まだ登録されていません。")).toBeInTheDocument()
+  })
+
+  it.each([
+    { path: "/?auth_error=denied&notification_email=verified", loggedIn: false, authFailure: false, alert: "ログインできませんでした" },
+    { path: "/?notification_email=verified", loggedIn: true, authFailure: true, alert: "failed to fetch current user: 500" },
+    { path: "/learning-records/record-id?notification_email=verified", loggedIn: true, authFailure: false, alert: "学習記録を取得できませんでした" },
+  ])("$path で認証または詳細の表示を優先し、欄の取得とクエリ消費をしない（$alert）", async ({ path, loggedIn, authFailure, alert }) => {
+    window.history.replaceState(null, "", path)
+    const notificationEmail = vi.fn(() => jsonResponse({}))
+    installFetch({ loggedIn, authFailure }, notificationEmail)
+    render(<App />)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(alert)
+    expect(screen.queryByRole("region", { name: heading })).not.toBeInTheDocument()
+    expect(notificationEmail).not.toHaveBeenCalled()
+    expect(new URLSearchParams(window.location.search).get("notification_email")).toBe("verified")
+  })
+
+  const confirmationCases = [
+    ["verified", "メールアドレスを確認しました。"],
+    ["invalid", "この確認リンクは使えません。"],
+    ["error", "確認できませんでした。時間をおいて、同じリンクをもう一度開いてください。"],
+  ] as const
+
+  it.each(confirmationCases)("確認結果 %s を一度表示し、他のクエリとフラグメントを残す", async (result, message) => {
+    window.history.replaceState(null, "", `/?notification_email=${result}&keep=1&auth_error=denied#home`)
+    installFetch({ loggedIn: true })
+    const { unmount } = render(<App />)
+
+    const section = within(await screen.findByRole("region", { name: heading }))
+    expect(await section.findByText(message)).toBeInTheDocument()
+    expect(window.location.search).toBe("?keep=1&auth_error=denied")
+    expect(window.location.hash).toBe("#home")
+
+    unmount()
+    render(<App />)
+    expect(await screen.findByText("まだ登録されていません。")).toBeInTheDocument()
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+  })
+
+  it("不明な確認結果は表示せず、URL から取り除く", async () => {
+    window.history.replaceState(null, "", "/?notification_email=unknown")
+    installFetch({ loggedIn: true })
+    render(<App />)
+
+    const section = within(await screen.findByRole("region", { name: heading }))
+    expect(await section.findByText("まだ登録されていません。")).toBeInTheDocument()
+    expect(section.queryByRole("alert")).not.toBeInTheDocument()
+    expect(section.queryByRole("status")).not.toBeInTheDocument()
+    expect(window.location.search).toBe("")
+  })
+
+  it.each(["GET", "POST"])("%s の401でGitHubログインへ戻る", async (method) => {
+    installFetch({ loggedIn: true }, (init) =>
+      (init?.method ?? "GET") === method ? jsonResponse({ error: "unauthorized" }, 401) : jsonResponse({}),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+
+    if (method === "POST") {
+      await user.type(await screen.findByRole("textbox", { name: "メールアドレス" }), "new@example.com")
+      await user.click(screen.getByRole("checkbox"))
+      await user.click(screen.getByRole("button", { name: "確認メールを送る" }))
+    }
+
+    expect(await screen.findByRole("link", { name: "GitHubでログイン" })).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: heading })).not.toBeInTheDocument()
   })
 })

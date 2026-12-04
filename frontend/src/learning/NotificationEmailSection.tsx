@@ -1,0 +1,154 @@
+import { useEffect, useRef, useState, type FormEvent } from "react"
+import {
+  getNotificationEmail,
+  registerNotificationEmail,
+  type NotificationEmailState,
+} from "../api/notificationEmail"
+import "./NotificationEmailSection.css"
+
+export type NotificationEmailConfirmation = "verified" | "invalid" | "error"
+
+const confirmationMessages = {
+  verified: "メールアドレスを確認しました。",
+  invalid: "この確認リンクは使えません。",
+  error: "確認できませんでした。時間をおいて、同じリンクをもう一度開いてください。",
+}
+
+function registrationErrorMessage(error: unknown): string {
+  switch (error instanceof Error ? error.message : "") {
+    case "invalid_email":
+      return "メールアドレスを確認してください。"
+    case "invalid_json":
+      return "登録内容を送信できませんでした。"
+    case "notification_email_unconfigured":
+      return "確認メールの送信が設定されていません。"
+    case "notification_email_send_failed":
+      return "確認メールを送れませんでした。時間をおいて再試行してください。"
+    default:
+      return "メールアドレスを登録できませんでした。"
+  }
+}
+
+export function NotificationEmailSection({
+  confirmation,
+  onSessionExpired,
+}: {
+  confirmation: NotificationEmailConfirmation | null
+  onSessionExpired: () => void
+}) {
+  const [result, setResult] = useState<NotificationEmailState | "loading" | "failed">("loading")
+  const [email, setEmail] = useState("")
+  const [consented, setConsented] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const requestSignal = useRef<AbortSignal | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    requestSignal.current = controller.signal
+
+    async function loadNotificationEmail() {
+      try {
+        const state = await getNotificationEmail(controller.signal)
+        if (controller.signal.aborted) return
+        if (state === null) {
+          onSessionExpired()
+          return
+        }
+        setResult(state)
+        setEmail(state.pending_email ?? "")
+      } catch {
+        if (!controller.signal.aborted) setResult("failed")
+      }
+    }
+
+    void loadNotificationEmail()
+    return () => controller.abort()
+  }, [onSessionExpired])
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const signal = requestSignal.current
+    if (!consented || submitting || !signal || signal.aborted) return
+
+    setSubmitting(true)
+    setSubmitError(null)
+    try {
+      const state = await registerNotificationEmail(email, signal)
+      if (signal.aborted) return
+      if (state === null) {
+        onSessionExpired()
+        return
+      }
+      setResult(state)
+      setEmail(state.pending_email ?? "")
+      setConsented(false)
+    } catch (error: unknown) {
+      if (!signal.aborted) setSubmitError(registrationErrorMessage(error))
+    } finally {
+      if (!signal.aborted) setSubmitting(false)
+    }
+  }
+
+  return (
+    <section aria-labelledby="notification-email-heading" className="notification-email">
+      <h2 id="notification-email-heading">復習通知のメール</h2>
+
+      {confirmation && (
+        <p role={confirmation === "verified" ? "status" : "alert"}>
+          {confirmationMessages[confirmation]}
+        </p>
+      )}
+      {result === "loading" && <p role="status">メールの登録状態を読み込んでいます</p>}
+      {result === "failed" && <p role="alert">メールの登録状態を取得できませんでした。</p>}
+      {typeof result === "object" && (
+        <>
+          {!result.verified_email && !result.pending_email && <p>まだ登録されていません。</p>}
+          {result.verified_email && <p>確認済み：{result.verified_email}</p>}
+          {result.pending_email && (
+            <>
+              <p>確認待ち：{result.pending_email}</p>
+              {result.pending_expires_at && (
+                <p>
+                  期限：
+                  <time dateTime={result.pending_expires_at}>
+                    {new Date(result.pending_expires_at).toLocaleString()}
+                  </time>
+                </p>
+              )}
+              {!submitting && !submitError && (
+                <p role="status">確認メールを送りました。24時間以内にリンクを開いてください。</p>
+              )}
+            </>
+          )}
+
+          <form className="notification-email-form" onSubmit={handleSubmit}>
+            <label htmlFor="notification-email-address">メールアドレス</label>
+            <input
+              id="notification-email-address"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+              disabled={submitting}
+            />
+            <label>
+              <input
+                type="checkbox"
+                checked={consented}
+                onChange={(event) => setConsented(event.target.checked)}
+                disabled={submitting}
+              />
+              復習の期限が来たら、このアドレスに通知を受け取る
+            </label>
+            <button type="submit" disabled={!consented || submitting}>
+              {submitting ? "送信中…" : "確認メールを送る"}
+            </button>
+            {submitError && <p role="alert">{submitError}</p>}
+          </form>
+        </>
+      )}
+    </section>
+  )
+}
