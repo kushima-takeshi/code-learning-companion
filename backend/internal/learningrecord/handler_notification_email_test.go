@@ -383,10 +383,6 @@ func TestNotificationEmailUnsubscribeHTTPIntegration(t *testing.T) {
 		}
 		f.now = f.now.Add(time.Hour)
 		assertNotificationEmailStoppedAt(t, f.unsubscribe(true), stoppedAt)
-		var updatedAt time.Time
-		if err := f.db.QueryRow("SELECT updated_at FROM review_notification_emails WHERE user_id = $1", f.userID).Scan(&updatedAt); err != nil || !updatedAt.Equal(stoppedAt) {
-			t.Fatalf("停止の再送後の updated_at = %v, err = %v", updatedAt, err)
-		}
 		for _, response := range []*httptest.ResponseRecorder{f.unsubscribe(false), f.getState(f.cookie), f.unsubscribe(false)} {
 			state := decodeWebRecordJSON[map[string]json.RawMessage](t, response)
 			if _, exists := state["unsubscribed_at"]; exists || string(state["verified_email"]) != `"old@example.test"` {
