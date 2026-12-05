@@ -12,6 +12,43 @@
   margin-block: 0.5rem;
 }
 
+.notification-email-preference {
+  margin-block-start: 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--accent-border);
+  border-radius: 0.5rem;
+  background: var(--accent-bg);
+}
+
+.notification-email-preference button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: start;
+}
+
+.notification-email-switch-track {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 2rem;
+  padding: 0.125rem;
+  border: 1px solid currentColor;
+  border-radius: 1rem;
+}
+
+.notification-email-switch-track::before {
+  content: "";
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.notification-email-preference [aria-checked="true"] .notification-email-switch-track {
+  justify-content: flex-end;
+  color: var(--accent);
+}
+
 .notification-email-form {
   display: grid;
   gap: 0.5rem;
