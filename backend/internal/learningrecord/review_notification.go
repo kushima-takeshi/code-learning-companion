@@ -77,6 +77,10 @@ func (s *Service) listDueReviewNotifications(ctx context.Context, now time.Time,
 			SELECT 1 FROM review_notification_days AS day
 			WHERE day.user_id = record.user_id AND day.notified_on = $3::text::date
 		  )
+		  AND NOT EXISTS (
+			SELECT 1 FROM review_notification_emails AS email
+			WHERE email.user_id = record.user_id AND email.unsubscribed_at IS NOT NULL
+		  )
 		GROUP BY record.user_id
 		ORDER BY record.user_id
 	`
@@ -127,6 +131,20 @@ func (s *Service) sendReviewNotification(ctx context.Context, now time.Time, not
 		return fmt.Errorf("check review notification day: %w", err)
 	}
 	if recorded {
+		return nil
+	}
+
+	// A stop committed after candidate selection is visible once we hold the user lock.
+	var unsubscribed bool
+	err = tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM review_notification_emails WHERE user_id = $1 AND unsubscribed_at IS NOT NULL
+		)
+	`, userID).Scan(&unsubscribed)
+	if err != nil {
+		return fmt.Errorf("check review notification subscription: %w", err)
+	}
+	if unsubscribed {
 		return nil
 	}
 

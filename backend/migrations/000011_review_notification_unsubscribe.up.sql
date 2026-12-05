@@ -1,0 +1,1 @@
+ALTER TABLE review_notification_emails ADD COLUMN unsubscribed_at TIMESTAMPTZ;

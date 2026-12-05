@@ -43,7 +43,7 @@ func TestSendDueReviewNotifications(t *testing.T) {
 	morning := time.Date(2026, 11, 26, 23, 0, 0, 0, time.UTC)
 
 	t.Run("same JST day and after restart", func(t *testing.T) {
-		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration)
+		db := newReviewNotificationDB(t)
 		userID := listUser(t, db, 1)
 		insertReviewRecord(t, db, uuid.NewString(), userID, morning.Add(-firstReviewDelay))
 
@@ -55,7 +55,7 @@ func TestSendDueReviewNotifications(t *testing.T) {
 	})
 
 	t.Run("next JST day at 07:59:59 and 08:00", func(t *testing.T) {
-		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration)
+		db := newReviewNotificationDB(t)
 		userID := listUser(t, db, 1)
 		insertReviewRecord(t, db, uuid.NewString(), userID, morning.Add(-96*time.Hour))
 		service := New(db)
@@ -78,7 +78,7 @@ func TestSendDueReviewNotifications(t *testing.T) {
 	})
 
 	t.Run("no records, future deadline, or all stages saved", func(t *testing.T) {
-		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration)
+		db := newReviewNotificationDB(t)
 		listUser(t, db, 1)
 		future := listUser(t, db, 2)
 		completed := listUser(t, db, 3)
@@ -90,7 +90,7 @@ func TestSendDueReviewNotifications(t *testing.T) {
 	})
 
 	t.Run("counts next due stages per user at a noon startup", func(t *testing.T) {
-		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration)
+		db := newReviewNotificationDB(t)
 		owner, other, future := listUser(t, db, 1), listUser(t, db, 2), listUser(t, db, 3)
 		noon := morning.Add(4 * time.Hour)
 		insertReviewRecord(t, db, uuid.NewString(), owner, noon.Add(-72*time.Hour))
@@ -108,7 +108,7 @@ func TestSendDueReviewNotifications(t *testing.T) {
 	})
 
 	t.Run("only configured recipient", func(t *testing.T) {
-		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration, notificationEmailMigration)
+		db := newReviewNotificationDB(t)
 		for i := 1; i <= 2; i++ {
 			userID := listUser(t, db, i)
 			insertReviewRecord(t, db, uuid.NewString(), userID, morning.Add(-firstReviewDelay))
@@ -138,7 +138,7 @@ func TestSendDueReviewNotifications(t *testing.T) {
 	})
 
 	t.Run("send failure leaves the same day retryable", func(t *testing.T) {
-		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration)
+		db := newReviewNotificationDB(t)
 		userID := listUser(t, db, 1)
 		insertReviewRecord(t, db, uuid.NewString(), userID, morning.Add(-firstReviewDelay))
 		sendFailure := errors.New("SMTP unavailable")
@@ -161,7 +161,7 @@ func TestSendDueReviewNotifications(t *testing.T) {
 	})
 
 	t.Run("partial failure retries only the unrecorded user", func(t *testing.T) {
-		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration)
+		db := newReviewNotificationDB(t)
 		users := []string{listUser(t, db, 1), listUser(t, db, 2)}
 		slices.Sort(users)
 		for i, userID := range users {
@@ -200,7 +200,7 @@ func TestSendDueReviewNotifications(t *testing.T) {
 	})
 
 	t.Run("SMTP or recipient unconfigured", func(t *testing.T) {
-		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration)
+		db := newReviewNotificationDB(t)
 		userID := listUser(t, db, 1)
 		insertReviewRecord(t, db, uuid.NewString(), userID, morning.Add(-firstReviewDelay))
 		service := New(db)
@@ -233,7 +233,7 @@ func TestSendDueReviewNotifications(t *testing.T) {
 	})
 
 	t.Run("recording failure after send logs possible resend", func(t *testing.T) {
-		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration)
+		db := newReviewNotificationDB(t)
 		userID := listUser(t, db, 1)
 		insertReviewRecord(t, db, uuid.NewString(), userID, morning.Add(-firstReviewDelay))
 		if _, err := db.Exec("ALTER TABLE review_notification_days ADD CONSTRAINT test_record_failure CHECK (due_count > 1)"); err != nil {
@@ -258,7 +258,7 @@ func TestSendDueReviewNotifications(t *testing.T) {
 	})
 
 	t.Run("concurrent runs", func(t *testing.T) {
-		db := newIntegrationDB(t, reviewMigration, reviewNotificationMigration)
+		db := newReviewNotificationDB(t)
 		userID := listUser(t, db, 1)
 		insertReviewRecord(t, db, uuid.NewString(), userID, morning.Add(-firstReviewDelay))
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -366,4 +366,83 @@ func assertNotificationRows(t *testing.T, db *sql.DB, want int) {
 
 func notificationBody(count int) string {
 	return fmt.Sprintf("期限到来の復習: %d件\r\n%s\r\n", count, notificationAppURL)
+}
+
+func newReviewNotificationDB(t *testing.T) *sql.DB {
+	t.Helper()
+	return newIntegrationDB(t, reviewMigration, reviewNotificationMigration, notificationEmailMigration, notificationUnsubscribeMigration)
+}
+
+func TestReviewNotificationUnsubscribe(t *testing.T) {
+	morning := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+
+	t.Run("stop after selection, keep stopped through confirmation, then resume the same day", func(t *testing.T) {
+		db := newReviewNotificationDB(t)
+		f := newNotificationEmailTestWithDB(t, db, true)
+		f.confirm(f.registerAndReadToken(oldNotificationEmail, f.cookie), "verified")
+		insertReviewRecord(t, db, uuid.NewString(), f.userID, morning.Add(-firstReviewDelay))
+		service := New(db)
+		const notifiedOn = "2026-12-01"
+		notifications, err := service.listDueReviewNotifications(t.Context(), morning, notifiedOn)
+		if err != nil || len(notifications) != 1 || notifications[0].userID != f.userID {
+			t.Fatalf("停止前の送信候補 = %+v, err = %v", notifications, err)
+		}
+
+		assertNotificationEmailStoppedAt(t, f.unsubscribe(true), f.now)
+		sender := &reviewMailRecorder{}
+		if err := service.sendReviewNotification(t.Context(), morning, notifiedOn, notifications[0], notificationDelivery(sender)); err != nil || len(sender.mails) != 0 {
+			t.Fatalf("停止POST成功後の候補からの送信 = %+v, err = %v", sender.mails, err)
+		}
+		assertNotificationRows(t, db, 0)
+
+		token := f.registerAndReadToken(newNotificationEmail, f.cookie)
+		assertNotificationMails(t, service, morning)
+		f.confirm(token, "verified")
+		assertNotificationMails(t, service, morning)
+		assertNotificationEmailStoppedAt(t, f.register(newNotificationEmail, f.cookie), f.now)
+		assertNotificationMails(t, service, morning)
+		assertNotificationRows(t, db, 0)
+
+		delivery := notificationDelivery(nil)
+		delivery.Logf = func(format string, args ...any) {
+			t.Errorf("停止ユーザーだけなのにログが出ました: %s", fmt.Sprintf(format, args...))
+		}
+		if err := service.SendDueReviewNotifications(t.Context(), morning, delivery); err != nil {
+			t.Fatal(err)
+		}
+
+		state := decodeWebRecordJSON[notificationEmailState](t, f.unsubscribe(false))
+		if state.UnsubscribedAt != nil {
+			t.Fatalf("再開の応答 = %+v", state)
+		}
+		assertNotificationMails(t, service, morning, 1)
+		assertNotificationRows(t, db, 1)
+	})
+
+	t.Run("mixed recipients still use the configured address", func(t *testing.T) {
+		db := newReviewNotificationDB(t)
+		f := newNotificationEmailTestWithDB(t, db, true)
+		active := listUser(t, db, 2)
+		pending := listUser(t, db, 3)
+		unregistered := listUser(t, db, 4)
+		for _, userID := range []string{f.userID, active} {
+			cookie := learningSession(t, db, userID, time.Now().Add(time.Hour))
+			f.confirm(f.registerAndReadToken(oldNotificationEmail, cookie), "verified")
+		}
+		f.registerAndReadToken(newNotificationEmail, learningSession(t, db, pending, time.Now().Add(time.Hour)))
+		assertNotificationEmailStoppedAt(t, f.unsubscribe(true), f.now)
+		for i, userID := range []string{f.userID, active, pending, unregistered} {
+			for range i + 1 {
+				insertReviewRecord(t, db, uuid.NewString(), userID, morning.Add(-firstReviewDelay))
+			}
+		}
+
+		assertNotificationMails(t, New(db), morning, 2, 3, 4)
+		assertNotificationRows(t, db, 3)
+		var stoppedRecorded bool
+		err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM review_notification_days WHERE user_id = $1)", f.userID).Scan(&stoppedRecorded)
+		if err != nil || stoppedRecorded {
+			t.Fatalf("停止ユーザーの当日記録 = %v, err = %v", stoppedRecorded, err)
+		}
+	})
 }
