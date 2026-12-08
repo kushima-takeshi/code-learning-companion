@@ -1,8 +1,8 @@
 # 現在の作業
 
-更新日: 2026-12-05
+更新日: 2026-12-08
 現行計画: [第二案](implementation-plan-v2.md)
-現在地: main に再開用の依頼文コピー（[PR #89](https://github.com/kushima-takeshi/code-learning-companion/pull/89)）、例文の修正（[PR #93](https://github.com/kushima-takeshi/code-learning-companion/pull/93)）、通知ログ（[PR #94](https://github.com/kushima-takeshi/code-learning-companion/pull/94)）、詳細の復習状態（[PR #95](https://github.com/kushima-takeshi/code-learning-companion/pull/95)、[Issue #88](https://github.com/kushima-takeshi/code-learning-companion/issues/88)）、SMTP本送信（[PR #96](https://github.com/kushima-takeshi/code-learning-companion/pull/96)）、通知メールの登録・確認API（[PR #97](https://github.com/kushima-takeshi/code-learning-companion/pull/97)）、ホームの[登録・確認画面](learning/notification-email-settings.md)（[PR #98](https://github.com/kushima-takeshi/code-learning-companion/pull/98)）が入った。このブランチでは②の配信停止・再開を実装し、実DBとVitestで確認した。実メール通知は未完了。日次通知は開発用の設定宛先1件へ送り、08:00 JST固定。③の確認済み宛先への切り替えと復習停止・削除後の送信抑止が残る。退会時に送信記録まで削除するかは仕様06で未決。ブロック4の詳細画面（PR #80）はユーザーによる実サーバー確認が残る。
+現在地: main に再開用の依頼文コピー（[PR #89](https://github.com/kushima-takeshi/code-learning-companion/pull/89)）、例文の修正（[PR #93](https://github.com/kushima-takeshi/code-learning-companion/pull/93)）、通知ログ（[PR #94](https://github.com/kushima-takeshi/code-learning-companion/pull/94)）、詳細の復習状態（[PR #95](https://github.com/kushima-takeshi/code-learning-companion/pull/95)、[Issue #88](https://github.com/kushima-takeshi/code-learning-companion/issues/88)）、SMTP本送信（[PR #96](https://github.com/kushima-takeshi/code-learning-companion/pull/96)）、通知メールの登録・確認API（[PR #97](https://github.com/kushima-takeshi/code-learning-companion/pull/97)）、ホームの[登録・確認画面](learning/notification-email-settings.md)（[PR #98](https://github.com/kushima-takeshi/code-learning-companion/pull/98)）、配信停止・再開（[PR #99](https://github.com/kushima-takeshi/code-learning-companion/pull/99)）が入った。このブランチでは③の一部として、日次通知を各ユーザーの確認済みアドレスへ送るよう切り替えた（実DBで確認）。実メール通知はユーザーによる実サーバー・Mailpitの確認が残り未完了。08:00 JST固定。復習停止・削除後の送信抑止は、復習終了と記録削除の機能（未実装）の後に行う。退会時に送信記録まで削除するかは仕様06で未決。ブロック4の詳細画面（PR #80）はユーザーによる実サーバー確認が残る。
 過去の日付付き記録: [2026-10](archive/current-work-2026-10.md)、[2026-11](archive/current-work-2026-11.md)。
 
 ## PRレビュー・コード解説の進め方（2026-11-18）
@@ -22,7 +22,7 @@
 | 2. AIツールとアプリの接続 | 完了。連携トークンの内部処理をPR #23で実装／実DB検証済み。管理APIは実装／実DB検証済み。名前変更APIも実装／実DB検証済み。学習記録の一覧・保存・詳細API・Bearer認証を実装／実DB検証済み。再接続サーバー処理・24時間期限も実装／実DB検証済み。使えない旧トークンからの新規開始は409 `token_unavailable`（実装／実DB検証済み）。接続一覧は未完了の置き換え先を出さない（実装／実DB検証済み）。接続画面の追加・一覧・原本一度表示・名前変更・失効・作り直すは実装し、VitestとモックAPIのブラウザで確認。ユーザーは PR #39 の接続画面を実サーバーで手動確認。再接続の画面は実装し、VitestとモックAPIのブラウザで確認。2026-11-10に、開始から完了まで実Goサーバーで確認済み。やり直しは2026-11-12に実Goサーバーで確認済み。使えない行の409は2026-11-12に実Goサーバーで確認済み。再接続の24時間経過は2026-11-17に実サーバーで確認済み。旧トークンは一覧に使え、再開で旧操作は expired、新しい操作は pending。期限切れ操作の新トークンは2026-11-18に実サーバーで401、completeは409 `reconnection_conflict`。DBで `created_at` を25時間前、`expires_at` を1時間前へずらした。`state` は `pending` のまま。旧トークンの一覧は200。ローカルMCPの3ツールは2026-11-16に実プロセスで確認済み。1つのAIツール（Cursor）からの保存・再取得と本人分離は手動確認済み。定期整理の削除は実装・実DB検証済み。起動直後に1回実行し、その後は24時間ごと。全体ブロック2は完了。次はブロック3。 | 主に順序2 |
 | 3. 自作スキルで学習し、確認した記録を保存 | 完了。ユーザーが2026-11-18〜19にCursorアプリから手動確認済み。保存成功、サーバー停止中の失敗と再送、`get_learning_record` での再取得。次はブロック4 | 順序3〜5 |
 | 4. アプリで履歴を見返す | PR1〜PR4はマージ済み。リポジトリ情報の保存・取得とWeb APIは実DB検証済み。[履歴一覧](learning/learning-history-list.md)とPR5の[詳細画面](learning/learning-record-detail.md)は実装・Vitest確認済み。ユーザーによる実サーバー確認待ち | 順序6 |
-| 5. 復習・通知 | [結果保存API](learning/web-review-results.md)と[期限一覧API](learning/web-due-reviews.md)は実DB検証済み。[ホームの期限一覧](learning/due-reviews-screen.md)、[詳細での結果保存](learning/review-result-screen.md)、[再開用の依頼文コピー](learning/review-resume-copy.md)は実装・Vitest確認済み。[詳細の復習状態](learning/web-learning-records.md)はPR #95でマージ済み。[日次のSMTP送信](learning/review-notification-log.md)はPR #96でマージ済み。開発用の設定宛先1件へ送り、08:00 JST固定。[登録・確認API](learning/review-notification-email.md)はPR #97でマージ済み・実DB検証済み。[設定画面](learning/notification-email-settings.md)はPR #98でマージ済み。このブランチの②は実DB・Vitestで確認済み。③の確認済み宛先への切り替えと復習停止・削除後の送信抑止が残る。退会時の送信記録削除は仕様06で未決 | 順序7〜8 |
+| 5. 復習・通知 | [結果保存API](learning/web-review-results.md)と[期限一覧API](learning/web-due-reviews.md)は実DB検証済み。[ホームの期限一覧](learning/due-reviews-screen.md)、[詳細での結果保存](learning/review-result-screen.md)、[再開用の依頼文コピー](learning/review-resume-copy.md)は実装・Vitest確認済み。[詳細の復習状態](learning/web-learning-records.md)はPR #95でマージ済み。[日次のSMTP送信](learning/review-notification-log.md)はPR #96でマージ済み。各ユーザーの確認済みアドレスへ送り（このブランチ）、08:00 JST固定。[登録・確認API](learning/review-notification-email.md)はPR #97でマージ済み・実DB検証済み。[設定画面](learning/notification-email-settings.md)はPR #98でマージ済み。配信停止・再開はPR #99でマージ済み。このブランチの③は、確認済みアドレスへの切り替えを実DBで確認済み。復習停止・削除後の送信抑止は、復習終了と記録削除の機能の後。退会時の送信記録削除は仕様06で未決 | 順序7〜8 |
 | 6. 削除・全体利用上限・公開前確認 | 未実装。既存の入力容量制限と、今後の累積容量・頻度制限を区別する | 順序9 |
 
 [PR #28](https://github.com/kushima-takeshi/code-learning-companion/pull/28)（連携トークン認証付きの学習記録保存・詳細取得API）は origin/main の `f51f8b0` でマージ済み。当時の origin/main（`32eba97`）から `codex/learning-record-save-detail-api` を作成し、既存の未コミットのレビュー引き継ぎメモは保全して引き継いだ。ユーザーは保存・詳細取得APIの契約に合意し、そのPR単位で直接実装・検証・コミット・プッシュ・PR作成まで進め、途中の実装や確認をユーザーへ振らないよう依頼した。その許可はPR #28の範囲に限る。[PR #30](https://github.com/kushima-takeshi/code-learning-companion/pull/30)（説明の型）もマージ済みで、機能の現在地は変えていない。[PR #29](https://github.com/kushima-takeshi/code-learning-companion/pull/29)（再接続のサーバー処理）は origin/main の `943c4eb` でマージ済み。範囲は保存先・開始／状態取得／完了／やり直しAPI・一覧成功との連携・排他制御・未完了24時間の拒否。ユーザーはそのPR単位で設計・直接実装・実DB検証・小さなコミット・プッシュ・PR作成まで任せ、途中の実装や確認をユーザーへ振らず進めるよう依頼した。その許可はPR #29の範囲に限る。作業ブランチは `f51f8b0` から `codex/connection-reconnect-api` を作成し、未追跡の説明画像`output/`は保全し、コミット対象に含めなかった。接続画面・MCP・定期整理・ブロック2全体の完了は後続とする。
@@ -49,7 +49,7 @@
 
 ## 次の一手
 
-次は③の確認済み宛先への切り替えと、復習停止・削除後の送信抑止。日次通知は現在、08:00 JST以降に開発用の設定宛先1件へ送る。計画のタイムゾーン・通知時刻設定は未対応。退会時に送信記録まで削除するかは[仕様06](specs/06-data-lifecycle.md#削除と失効)で未決。ブロック4の詳細画面（PR #80）の実サーバー確認も残る。
+次は③の確認済み宛先への切り替え（このブランチ）。日次通知は、08:00 JST以降に各ユーザーの確認済みアドレスへ送り、未登録・確認待ちだけ・停止中の人には送らない。「停止・削除した復習には送らない」は、復習終了と記録削除の機能の後に行う（どちらも未実装）。計画のタイムゾーン・通知時刻設定は未対応。退会時に送信記録まで削除するかは[仕様06](specs/06-data-lifecycle.md#削除と失効)で未決。ブロック4の詳細画面（PR #80）の実サーバー確認も残る。
 
 PR #97で[登録・確認API](learning/review-notification-email.md)を実装した。実DBと偽senderで、本人分離、同意時刻の引き継ぎ、再登録による失効、24時間の境界、使用済み・同時クリック、ハッシュのみの保存、SMTP未設定・送信失敗時のロールバックを確認した。日次通知は確認済み宛先があっても設定1件へ送り、08:00 JST固定。000010のup/down/up、`go vet ./...`、Goテストは成功。外部MinIO・PR取り込みの統合テストは環境変数未設定でスキップした。
 
@@ -57,14 +57,14 @@ PR #97の指摘対応で、確認済み宛先への再登録による確認待�
 
 PR #98でホームの[設定画面](learning/notification-email-settings.md)を実装し、確認結果を未ログインのホームにも表示し、期限切れの確認待ちは再送を案内した。Vitest 94件、型チェックとビルドが成功し、mainに取り込まれた。
 
-このブランチの②は、実DBと偽senderで停止・再開の冪等性、再登録・確認後の停止の維持、送信直前の再確認、同日再開後の送信を確認した。000011のup/down/upは成功し、テスト用スキーマ残存は0件。Goの整形・vet・テスト、Vitest 106件、型チェック、ビルドは成功。別パッケージの接続トークン・PR取り込み・MinIOの統合テストは環境変数未設定でスキップ。実メールと実サーバーの画面操作は未確認。
+PR #99で配信停止・再開を実装した。実DBと偽senderで停止・再開の冪等性、再登録・確認後の停止の維持、送信直前の再確認、同日再開後の送信を確認し、mainに取り込まれた。
 
-機能PRの前に書く4行の例（②の配信停止）
+機能PRの前に書く4行（③の確認済みアドレスへの切り替え、2026-12-08合意）
 
-- 決めたこと: ホームで確認済み宛先があるときだけスイッチを表示し、停止時刻を `unsubscribed_at` に保存する。日次通知は停止ユーザー分を除外する。
-- 理由: 宛先変更や確認とは独立して、本人が設定した停止を維持する。明示的に再開し、当日分が未記録なら同じ日にも送れる。
-- 触る場所: マイグレーション000011、通知メールのWeb APIと日次ジョブ、ホームの通知設定欄、テストと学習ノート。
-- 危ない点: 一覧取得後の停止を送信直前に確認する。停止と日次送信で同じユーザー行を先にロックし、停止で確認待ちを消さない。
+- 決めたこと: 日次メールは `review_notification_emails.verified_email` へ送る。`verified_email` が空（未登録・確認待ちだけ）か `unsubscribed_at` がある人には送らず、当日の記録も作らない。設定宛先 `REVIEW_NOTIFICATION_TO` は廃止する。復習停止・削除後の送信抑止は今回の範囲外。
+- 理由: ①②で本人のアドレスの確認と停止スイッチが入り、ほかの人へ送れる状態になった。
+- 触る場所: `review_notification.go` の `listDueReviewNotifications` と `sendReviewNotification`、`cmd/server/main.go` の配線、`config.go`、`review_notification_smtp.go`、`.env.example`、テスト、仕様04と学習ノート。
+- 危ない点: 送信直前にユーザー行、次に宛先行の順でロックして宛先を読み直す（停止APIと同じ順）。確認リンクが開かれて宛先が変わった場合は、読み直した新しいアドレスへ送る。
 
 PR取り込みは送信時のファイル入力欄から添付を読み、詳細画面から戻ったときの古い添付の送信を防ぐ。[Issue #81](https://github.com/kushima-takeshi/code-learning-companion/issues/81)
 
@@ -140,7 +140,7 @@ PR取り込みは送信時のファイル入力欄から添付を読み、詳細
 | 完了条件、並行判定、判定再試行 | 最新回答を基準にし判定保留と通信失敗を分ける。詳細は未決 | 順序5 |
 | 学習記録・任意教材の容量上限 | 最小保存JSONは1 MiBまでに合意し実装済み。累積容量・取得・任意教材の上限は未決 | 保存HTTP入口の読み込み上限も接続・検証済み。累積・取得等は対応機能の実装前に設計する |
 | 復習の日付基準・集約ルール | 記録全体を単位とし、期限は保存日時から72・336・720時間後に固定。結果を保存すると段階が進む。各問題から記録全体の結果を決める方法は未決。[仕様04](specs/04-review.md#予定の計算) | 結果集約を実装する前 |
-| 通知方式 | PR #96で日次SMTPを実装。08:00 JST以降にユーザーごとに1日1回、開発用の設定宛先1件へ送り、成功した日を記録する。登録・確認APIはPR #97でマージ済み・実DB検証済み。ホームの設定画面はPR #98でマージ済み。このブランチの②は実DB・Vitestで確認済み | 順序8の後続は③の確認済み宛先への切り替えと復習停止・削除後の送信抑止。タイムゾーン・通知時刻設定は未対応。退会時の送信記録削除は仕様06で未決 |
+| 通知方式 | PR #96で日次SMTPを実装。08:00 JST以降にユーザーごとに1日1回送り、成功した日を記録する。登録・確認APIはPR #97、ホームの設定画面はPR #98、配信停止・再開はPR #99でマージ済み。このブランチの③で宛先を各ユーザーの確認済みアドレスに切り替え、実DBで確認済み | 順序8の後続は、復習停止・削除後の送信抑止（復習終了と記録削除の機能の後）。タイムゾーン・通知時刻設定は未対応。退会時の送信記録削除は仕様06で未決 |
 | 一覧件数・頻度上限・削除復旧 | 学習記録一覧は初期20件・最大100件を実装・検証済み。頻度・他の一覧・削除復旧は未決 | 対応機能の実装前、公開前に検証 |
 | 期限切れ・失効済みトークンでの再接続開始 | 決定（2026-11-05）し、実装・実DB検証済み。期限ちょうど以降、または失効済みの旧トークンから新しい再接続は始めない。HTTPは409、コードは`token_unavailable`。新しいトークンも再接続の行も作らない。進行中（再接続の24時間以内）と完了済みが既にある開始再送は同じ操作を返し、新しいトークンを出さない。24時間を過ぎた未完了で旧トークンも使えないときは退役せず拒否する。この重なりは仕様07に明示がない判断。一覧の「作り直す」は接続画面で実装済み。409のときは再接続の画面が追加欄へ同じ名前を入れて案内する。追加するまで発行しない | サーバー側は入った。画面の案内も入った |
 | 使えない新しいトークンの一覧表示 | 決定（2026-11-06）し、実装・実DB検証済み。`state` が `completed` でない `new_token_id` は一覧に出さない。24時間以内も含む。完了した新しいトークンは `expires_at` と `revoked_at` で分ける。接続画面は、一覧が返した行だけを「有効」「使えない」に分ける。画面側の除外は足していない。再接続の欄は、その一覧の使える行から開く | 仕様07に記録済み。再接続の画面は実装済み |

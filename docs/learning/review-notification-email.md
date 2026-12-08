@@ -47,7 +47,7 @@ stateDiagram-v2
 4. `learningrecord/review_notification_email.go:Service.registerNotificationEmail` → `learningrecord/review_notification_smtp.go:SMTPMailSender.Send`。確認待ちの宛先へリンクを送り、SMTPの受け付け後にコミットする。設定不足なら503 `notification_email_unconfigured`、送信失敗なら502 `notification_email_send_failed` を返す。
 5. `learningrecord/handler_notification_email.go:confirmNotificationEmail` → `learningrecord/review_notification_email.go:Service.confirmNotificationEmail` → `auth/token.go:HashToken`。SQLでハッシュが一致する行をロックし、サービスの時計で期限を確認する。期限内なら確認済み側を更新し、確認待ちの列を消してコミットする。ハンドラは `CORS_ORIGIN` に `notification_email` を付けて302で戻す。値は成功が `verified`、無効なトークンが `invalid`、内部エラーが `error`。
 6. `learningrecord/handler_notification_email.go:setNotificationEmailUnsubscribed` → `learningrecord/review_notification_email.go:Service.setNotificationEmailUnsubscribed`。`POST /web/notification-email/unsubscribe` の必須の真偽値を受け取り、SQLで `users`、`review_notification_emails` の順に本人の行をロックする。確認済み宛先がなければ停止・再開とも409。状態が変わる場合だけ停止時刻と更新時刻を書き換えてコミットし、GETと同じ形式の状態を200で返す。
-7. `learningrecord/review_notification.go:Service.listDueReviewNotifications` は停止中のユーザーを日次の候補から除く。同ファイルの `Service.sendReviewNotification` は `users` の行をロックし、当日の記録と停止状態を読み直す。停止中ならSMTP送信と日次記録を行わず終了する。再開した日に当日記録がなければ、次の実行で[開発用の設定宛先](review-notification-log.md)へ送信できる。
+7. `learningrecord/review_notification.go:Service.listDueReviewNotifications` は、確認済みアドレスがあり停止中でないユーザーだけを日次の候補にする。同ファイルの `Service.sendReviewNotification` は `users`、`review_notification_emails` の順に行をロックし、当日の記録、確認済みアドレス、停止状態を読み直す。確認済みアドレスがない、または停止中ならSMTP送信と日次記録を行わず終了する。再開した日や確認が済んだ日に当日記録がなければ、次の実行で[本人の確認済みアドレス](review-notification-log.md)へ送信できる。
 
 ## 関数ごとの表
 
@@ -72,13 +72,13 @@ stateDiagram-v2
 - 登録と確認は同じ宛先行をロックする。確認はロックを取った後に期限を調べ、確認済みへの移動とハッシュの削除を同時に確定するので、同じリンクを並行して開いても成功は1回になる。SMTPが失敗したときはロールバックし、失敗した送信のリンクを無効にし、以前の確認待ちがあれば保つ。
 - 確認処理で内部エラーが起きたらコミットせず、トークンを残す。期限内で確認待ちが残っていれば、復旧後に同じリンクで再試行できる。
 - SMTPを受け付けてから登録をコミットする。受け付け後にコミットできなければ、メールが届いてもそのリンクでは確認できない。再登録で新しいリンクを送れる。
-- 接続・STARTTLS・認証・MIMEは日次送信と共通。確認メールの送信にはSMTPホストと送信元を使う。日次送信は `SMTPReviewMailSender.Send` で設定した1件と一致する場合だけ共通処理へ進む。
-- 日次送信と切り替えが同じユーザー行のロックを使う。先に送信が始まれば、停止はその処理の終了を待つ。先に停止が確定すれば、SMTP直前の再確認で送信を見送る。登録と確認は宛先行をロックした後にユーザー行を取りに行かないため、切り替えと逆順のロックにならない。
+- 接続・STARTTLS・認証・MIMEは日次送信と共通。確認メールの送信にはSMTPホストと送信元を使う。日次送信も同じ `SMTPMailSender.Send` で、単一のアドレスか検証してから送る。
+- 日次送信と切り替えが、同じ順（ユーザー行、次に宛先行）でロックする。先に送信が始まれば、停止や確認の処理はその終了を待つ。先に停止や確認が確定すれば、SMTP直前の再読み込みでその結果（見送り、または新しいアドレス）を使う。登録と確認は宛先行をロックした後にユーザー行を取りに行かないため、逆順のロックにならない。待つ長さはSMTPの上限15秒まで。
 - 配信の設定を宛先の確認とは別の列に持つ。登録・確認では停止時刻を保持し、切り替えでは確認待ちの宛先・期限・トークンを保持する。既存行はマイグレーション000011の適用時にNULLで始まる。downで列を落とすと、保存済みの停止時刻も失われる。
 
 ## 未決
 
 - [設定画面](notification-email-settings.md)はホームに置く。専用の `/settings` への移動は設定項目が増えてから行う。
-- ③の確認済み宛先への切り替え・復習停止や削除後の送信抑止が残る。日次通知は[開発用の設定1件](review-notification-log.md)へ送る。
+- 復習停止・削除後の送信抑止は、復習終了と記録削除の機能の後。日次通知は[本人の確認済みアドレス](review-notification-log.md)へ送る。
 - 通知時刻は08:00 JST固定。計画にあるタイムゾーン・通知時刻の設定は未対応。
 - 退会時に復習通知の送信記録まで消すかは[仕様06](../specs/06-data-lifecycle.md#削除と失効)で未決。
