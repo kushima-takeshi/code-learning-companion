@@ -21,12 +21,11 @@ type Config struct {
 	S3Bucket    string
 	GitHubToken string
 
-	SMTPHost             string
-	SMTPPort             string
-	SMTPUsername         string
-	SMTPPassword         string
-	SMTPFrom             string
-	ReviewNotificationTo string
+	SMTPHost     string
+	SMTPPort     string
+	SMTPUsername string
+	SMTPPassword string
+	SMTPFrom     string
 }
 
 func Load() (Config, error) {
@@ -107,12 +106,11 @@ func Load() (Config, error) {
 		S3Bucket:           s3Bucket,
 		GitHubToken:        githubToken,
 
-		SMTPHost:             smtpHost,
-		SMTPPort:             smtpPort,
-		SMTPUsername:         os.Getenv("SMTP_USERNAME"),
-		SMTPPassword:         os.Getenv("SMTP_PASSWORD"),
-		SMTPFrom:             os.Getenv("SMTP_FROM"),
-		ReviewNotificationTo: os.Getenv("REVIEW_NOTIFICATION_TO"),
+		SMTPHost:     smtpHost,
+		SMTPPort:     smtpPort,
+		SMTPUsername: os.Getenv("SMTP_USERNAME"),
+		SMTPPassword: os.Getenv("SMTP_PASSWORD"),
+		SMTPFrom:     os.Getenv("SMTP_FROM"),
 	}, nil
 }
 
