@@ -20,6 +20,8 @@ import (
 )
 
 const notificationEmailMigration = "000010_review_notification_emails.up.sql"
+const notificationUnsubscribeMigration = "000011_review_notification_unsubscribe.up.sql"
+const notificationUnsubscribePath = notificationEmailPath + "/unsubscribe"
 const notificationEmailPath = "/web/notification-email"
 const notificationAPIURL = "https://api.example"
 const oldNotificationEmail = "old@example.test"
@@ -37,7 +39,11 @@ type notificationEmailTest struct {
 
 func newNotificationEmailTest(t *testing.T, configured bool) *notificationEmailTest {
 	t.Helper()
-	db := newIntegrationDB(t, notificationEmailMigration)
+	return newNotificationEmailTestWithDB(t, newIntegrationDB(t, notificationEmailMigration, notificationUnsubscribeMigration), configured)
+}
+
+func newNotificationEmailTestWithDB(t *testing.T, db *sql.DB, configured bool) *notificationEmailTest {
+	t.Helper()
 	f := &notificationEmailTest{
 		t: t, db: db, now: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
 		userID: listUser(t, db, 1), sender: &reviewMailRecorder{}, mux: http.NewServeMux(),
@@ -350,4 +356,116 @@ func TestNotificationEmailHTTPIntegration(t *testing.T) {
 
 		f.confirm(token, "verified")
 	})
+}
+
+func (f *notificationEmailTest) unsubscribe(value bool) *httptest.ResponseRecorder {
+	body := `{"unsubscribed":false}`
+	if value {
+		body = `{"unsubscribed":true}`
+	}
+	return f.request(http.MethodPost, notificationUnsubscribePath, body, notificationAppURL, f.cookie)
+}
+
+func TestNotificationEmailUnsubscribeHTTPIntegration(t *testing.T) {
+	t.Run("stop and resume are idempotent and isolated to the session owner", func(t *testing.T) {
+		f := newNotificationEmailTest(t, true)
+		f.confirm(f.registerAndReadToken(oldNotificationEmail, f.cookie), "verified")
+		other := learningSession(t, f.db, listUser(t, f.db, 2), time.Now().Add(time.Hour))
+		f.confirm(f.registerAndReadToken(newNotificationEmail, other), "verified")
+		otherBefore := f.getState(other).Body.String()
+
+		stoppedAt := f.now.Add(time.Hour)
+		f.now = stoppedAt
+		stop := f.unsubscribe(true)
+		assertNotificationEmailStoppedAt(t, stop, stoppedAt)
+		if got := f.getState(f.cookie).Body.String(); got != stop.Body.String() {
+			t.Fatalf("GET = %s, 停止の応答 = %s", got, stop.Body)
+		}
+		f.now = f.now.Add(time.Hour)
+		assertNotificationEmailStoppedAt(t, f.unsubscribe(true), stoppedAt)
+		for _, response := range []*httptest.ResponseRecorder{f.unsubscribe(false), f.getState(f.cookie), f.unsubscribe(false)} {
+			state := decodeWebRecordJSON[map[string]json.RawMessage](t, response)
+			if _, exists := state["unsubscribed_at"]; exists || string(state["verified_email"]) != `"old@example.test"` {
+				t.Fatalf("再開後の状態 = %s", response.Body)
+			}
+		}
+		if otherAfter := f.getState(other).Body.String(); otherAfter != otherBefore {
+			t.Fatalf("別ユーザーの状態が変わりました: %s", otherAfter)
+		}
+	})
+
+	t.Run("requires verification for either setting", func(t *testing.T) {
+		f := newNotificationEmailTest(t, true)
+		for _, value := range []bool{true, false} {
+			checkListError(t, f.unsubscribe(value), http.StatusConflict, "notification_email_not_verified")
+		}
+		f.registerAndReadToken(oldNotificationEmail, f.cookie)
+		for _, value := range []bool{true, false} {
+			checkListError(t, f.unsubscribe(value), http.StatusConflict, "notification_email_not_verified")
+		}
+	})
+
+	t.Run("validates JSON session and origin", func(t *testing.T) {
+		f := newNotificationEmailTest(t, true)
+		const valid = `{"unsubscribed":true}`
+		res := f.request(http.MethodPost, notificationUnsubscribePath, valid, notificationAppURL, nil)
+		checkListError(t, res, http.StatusUnauthorized, "unauthorized")
+		res = f.request(http.MethodPost, notificationUnsubscribePath, valid, "https://foreign.example", f.cookie)
+		checkListError(t, res, http.StatusForbidden, "cross_origin_forbidden")
+		for _, body := range []string{"", "null", "{}", `{"unsubscribed":null}`, `{"unsubscribed":"true"}`,
+			`{"unsubscribed":true,"user_id":"other"}`, valid + " {}", valid + strings.Repeat(" ", maxNotificationEmailBodyBytes)} {
+			res := f.request(http.MethodPost, notificationUnsubscribePath, body, notificationAppURL, f.cookie)
+			checkListError(t, res, http.StatusBadRequest, "invalid_json")
+		}
+
+		if _, err := f.db.Exec("ALTER TABLE review_notification_emails RENAME COLUMN unsubscribed_at TO test_unsubscribed_at"); err != nil {
+			t.Fatal(err)
+		}
+		checkListError(t, f.unsubscribe(true), http.StatusInternalServerError, "internal_error")
+	})
+
+	t.Run("stopping preserves pending confirmation and registration cannot resume", func(t *testing.T) {
+		f := newNotificationEmailTest(t, true)
+		f.confirm(f.registerAndReadToken(oldNotificationEmail, f.cookie), "verified")
+		token := f.registerAndReadToken(newNotificationEmail, f.cookie)
+		pendingBefore := decodeWebRecordJSON[notificationEmailState](t, f.getState(f.cookie))
+		f.now = f.now.Add(time.Hour)
+		stoppedAt := f.now
+		state := assertNotificationEmailStoppedAt(t, f.unsubscribe(true), stoppedAt)
+		if state.PendingEmail == nil || *state.PendingEmail != newNotificationEmail ||
+			state.PendingExpiresAt == nil || !state.PendingExpiresAt.Equal(*pendingBefore.PendingExpiresAt) {
+			t.Fatalf("停止で確認待ちが変わりました: %+v", state)
+		}
+		f.confirm(token, "verified")
+		state = assertNotificationEmailStoppedAt(t, f.getState(f.cookie), stoppedAt)
+		if state.VerifiedEmail == nil || *state.VerifiedEmail != newNotificationEmail || state.PendingEmail != nil {
+			t.Fatalf("確認後の状態 = %+v", state)
+		}
+
+		state = assertNotificationEmailStoppedAt(t, f.register(oldNotificationEmail, f.cookie), stoppedAt)
+		if state.PendingEmail == nil || *state.PendingEmail != oldNotificationEmail {
+			t.Fatalf("停止中の再登録後の状態 = %+v", state)
+		}
+		f.confirm(f.lastToken(oldNotificationEmail), "verified")
+		state = assertNotificationEmailStoppedAt(t, f.getState(f.cookie), stoppedAt)
+		if state.VerifiedEmail == nil || *state.VerifiedEmail != oldNotificationEmail {
+			t.Fatalf("再登録したアドレスの確認後の状態 = %+v", state)
+		}
+		f.registerAndReadToken(newNotificationEmail, f.cookie)
+		sent := len(f.sender.mails)
+		state = assertNotificationEmailStoppedAt(t, f.register(oldNotificationEmail, f.cookie), stoppedAt)
+		if state.PendingEmail != nil || len(f.sender.mails) != sent {
+			t.Fatalf("確認済みアドレスの再登録後の状態 = %+v, メール = %d", state, len(f.sender.mails))
+		}
+		assertNotificationEmailStoppedAt(t, f.register(oldNotificationEmail, f.cookie), stoppedAt)
+	})
+}
+
+func assertNotificationEmailStoppedAt(t *testing.T, res *httptest.ResponseRecorder, want time.Time) notificationEmailState {
+	t.Helper()
+	state := decodeWebRecordJSON[notificationEmailState](t, res)
+	if state.UnsubscribedAt == nil || !state.UnsubscribedAt.Equal(want) {
+		t.Fatalf("停止時刻 = %v, want %v", state.UnsubscribedAt, want)
+	}
+	return state
 }

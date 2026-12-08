@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react"
 import {
   getNotificationEmail,
   registerNotificationEmail,
+  setNotificationEmailUnsubscribed,
   type NotificationEmailState,
 } from "../api/notificationEmail"
 import "./NotificationEmailSection.css"
@@ -56,6 +57,8 @@ export function NotificationEmailSection({
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [sentAfterPost, setSentAfterPost] = useState(false)
+  const [switching, setSwitching] = useState(false)
+  const [switchError, setSwitchError] = useState<string | null>(null)
   const requestSignal = useRef<AbortSignal | null>(null)
 
   useEffect(() => {
@@ -84,7 +87,7 @@ export function NotificationEmailSection({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const signal = requestSignal.current
-    if (!consented || submitting || !signal || signal.aborted) return
+    if (!consented || submitting || switching || !signal || signal.aborted) return
 
     setSubmitting(true)
     setSubmitError(null)
@@ -104,6 +107,32 @@ export function NotificationEmailSection({
       if (!signal.aborted) setSubmitError(registrationErrorMessage(error))
     } finally {
       if (!signal.aborted) setSubmitting(false)
+    }
+  }
+
+  async function handleSwitch() {
+    const signal = requestSignal.current
+    if (typeof result !== "object" || !result.verified_email ||
+        submitting || switching || !signal || signal.aborted) return
+
+    setSwitching(true)
+    setSwitchError(null)
+    try {
+      const state = await setNotificationEmailUnsubscribed(!result.unsubscribed_at, signal)
+      if (signal.aborted) return
+      if (state === null) {
+        onSessionExpired()
+        return
+      }
+      setResult(state)
+    } catch (error: unknown) {
+      if (!signal.aborted) {
+        setSwitchError(error instanceof Error && error.message === "notification_email_not_verified"
+          ? "確認済みのアドレスがありません。"
+          : "配信の設定を変更できませんでした。")
+      }
+    } finally {
+      if (!signal.aborted) setSwitching(false)
     }
   }
 
@@ -140,6 +169,29 @@ export function NotificationEmailSection({
             </>
           ))}
 
+          {result.verified_email && (
+            <div className="notification-email-preference">
+              <button
+                type="button"
+                role="switch"
+                aria-label="復習通知を受け取る"
+                aria-checked={!result.unsubscribed_at}
+                aria-describedby="notification-email-preference-description"
+                disabled={submitting || switching}
+                onClick={handleSwitch}
+              >
+                <span className="notification-email-switch-track" aria-hidden="true" />
+                {result.unsubscribed_at ? "配信を停止しています" : "復習通知を受け取る"}
+              </button>
+              <p id="notification-email-preference-description">
+                {result.unsubscribed_at
+                  ? "アドレスを変えても、ここをオンに戻すまで日次の復習通知は送りません。確認メールの送信はこの停止の対象外です。"
+                  : "日次の復習メールを送る対象になる。"}
+              </p>
+              {switchError && <p role="alert">{switchError}</p>}
+            </div>
+          )}
+
           <form className="notification-email-form" onSubmit={handleSubmit}>
             <label htmlFor="notification-email-address">メールアドレス</label>
             <input
@@ -160,7 +212,7 @@ export function NotificationEmailSection({
               />
               復習の期限が来たら、このアドレスに通知を受け取る
             </label>
-            <button type="submit" disabled={!consented || submitting}>
+            <button type="submit" disabled={!consented || submitting || switching}>
               {submitting ? "送信中…" : "確認メールを送る"}
             </button>
             {submitError && <p role="alert">{submitError}</p>}

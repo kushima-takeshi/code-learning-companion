@@ -47,6 +47,28 @@ func (h *Handler) registerNotificationEmail(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+func (h *Handler) setNotificationEmailUnsubscribed(w http.ResponseWriter, r *http.Request, userID string) {
+	var input struct {
+		Unsubscribed *bool `json:"unsubscribed"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxNotificationEmailBodyBytes))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil || input.Unsubscribed == nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
+		return
+	}
+
+	state, err := h.service.setNotificationEmailUnsubscribed(r.Context(), userID, *input.Unsubscribed)
+	switch {
+	case errors.Is(err, errNotificationEmailNotVerified):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "notification_email_not_verified"})
+	case err != nil:
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal_error"})
+	default:
+		writeJSON(w, http.StatusOK, state)
+	}
+}
+
 func (h *Handler) confirmNotificationEmail(w http.ResponseWriter, r *http.Request, appOrigin string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")

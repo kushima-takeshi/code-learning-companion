@@ -17,6 +17,7 @@ const notificationEmailConfirmPath = "/web/notification-email/confirm"
 var (
 	errNotificationEmailUnconfigured = errors.New("notification email is not configured")
 	errNotificationEmailSend         = errors.New("notification email could not be sent")
+	errNotificationEmailNotVerified  = errors.New("notification email is not verified")
 )
 
 type NotificationEmailDelivery struct {
@@ -30,13 +31,14 @@ type notificationEmailState struct {
 	ConsentedAt      *time.Time `json:"consented_at,omitempty"`
 	PendingEmail     *string    `json:"pending_email,omitempty"`
 	PendingExpiresAt *time.Time `json:"pending_expires_at,omitempty"`
+	UnsubscribedAt   *time.Time `json:"unsubscribed_at,omitempty"`
 }
 
-const notificationEmailStateColumns = "verified_email, verified_at, consented_at, pending_email, pending_expires_at"
+const notificationEmailStateColumns = "verified_email, verified_at, consented_at, pending_email, pending_expires_at, unsubscribed_at"
 
 func scanNotificationEmailState(row *sql.Row) (notificationEmailState, error) {
 	var state notificationEmailState
-	err := row.Scan(&state.VerifiedEmail, &state.VerifiedAt, &state.ConsentedAt, &state.PendingEmail, &state.PendingExpiresAt)
+	err := row.Scan(&state.VerifiedEmail, &state.VerifiedAt, &state.ConsentedAt, &state.PendingEmail, &state.PendingExpiresAt, &state.UnsubscribedAt)
 	return state, err
 }
 
@@ -48,6 +50,59 @@ func (s *Service) getNotificationEmail(ctx context.Context, userID string) (noti
 		return notificationEmailState{}, nil
 	}
 	return state, err
+}
+
+func (s *Service) setNotificationEmailUnsubscribed(ctx context.Context, userID string, unsubscribed bool) (notificationEmailState, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return notificationEmailState{}, err
+	}
+	defer tx.Rollback()
+
+	// Share the daily sender's user lock before locking the email row.
+	// Registration and confirmation don't acquire a user lock after locking the email row.
+	var lockedUserID string
+	err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", userID).Scan(&lockedUserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return notificationEmailState{}, errNotificationEmailNotVerified
+	}
+	if err != nil {
+		return notificationEmailState{}, err
+	}
+
+	state, err := scanNotificationEmailState(tx.QueryRowContext(ctx, `
+		SELECT `+notificationEmailStateColumns+` FROM review_notification_emails WHERE user_id = $1 FOR UPDATE
+	`, lockedUserID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return notificationEmailState{}, errNotificationEmailNotVerified
+	}
+	if err != nil {
+		return notificationEmailState{}, err
+	}
+	if state.VerifiedEmail == nil {
+		return notificationEmailState{}, errNotificationEmailNotVerified
+	}
+	if (state.UnsubscribedAt != nil) == unsubscribed {
+		return state, nil
+	}
+
+	now := s.now().UTC()
+	var unsubscribedAt *time.Time
+	if unsubscribed {
+		unsubscribedAt = &now
+	}
+	state, err = scanNotificationEmailState(tx.QueryRowContext(ctx, `
+		UPDATE review_notification_emails
+		SET unsubscribed_at = $2, updated_at = $3
+		WHERE user_id = $1
+		RETURNING `+notificationEmailStateColumns, lockedUserID, unsubscribedAt, now))
+	if err != nil {
+		return notificationEmailState{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return notificationEmailState{}, err
+	}
+	return state, nil
 }
 
 func (s *Service) registerNotificationEmail(ctx context.Context, userID, email string, delivery NotificationEmailDelivery) (notificationEmailState, error) {

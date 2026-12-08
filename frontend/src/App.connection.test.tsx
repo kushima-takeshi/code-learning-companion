@@ -61,7 +61,7 @@ function installFetch(
       if (path === "/web/reviews/due") {
         return jsonResponse({ records: [] })
       }
-      if (path === "/web/notification-email") {
+      if (path === "/web/notification-email" || path === "/web/notification-email/unsubscribe") {
         return notificationEmail(init)
       }
       if (path === "/connection-tokens" && (!init || init.method === undefined)) {
@@ -120,6 +120,23 @@ describe("復習通知のメール", () => {
     const connection = screen.getByRole("heading", { name: "AIツールの接続" })
     expect(connection.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(await within(section).findByText("まだ登録されていません。")).toBeInTheDocument()
+  })
+
+  it.each(["GET", "POST"])("設定APIの %s が401を返すとログイン画面に戻る", async (method) => {
+    const notificationEmail = vi.fn((init?: RequestInit) =>
+      (init?.method ?? "GET") === method
+        ? jsonResponse({ error: "unauthorized" }, 401)
+        : jsonResponse({ verified_email: "old@example.com" }),
+    )
+    installFetch({ loggedIn: true }, notificationEmail)
+    render(<App />)
+
+    if (method === "POST") {
+      await userEvent.setup().click(await screen.findByRole("switch", { name: "復習通知を受け取る" }))
+    }
+    expect(await screen.findByRole("link", { name: "GitHubでログイン" })).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: heading })).not.toBeInTheDocument()
+    expect(notificationEmail).toHaveBeenCalledTimes(method === "GET" ? 1 : 2)
   })
 
   it.each([

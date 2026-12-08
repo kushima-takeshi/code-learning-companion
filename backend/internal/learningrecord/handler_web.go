@@ -38,6 +38,7 @@ func (h *Handler) RegisterWebRoutes(mux *http.ServeMux, requireAuth func(http.Ha
 	mux.Handle("POST /web/notification-email", protect(func(w http.ResponseWriter, r *http.Request, userID string) {
 		h.registerNotificationEmail(w, r, userID, emailDelivery)
 	}))
+	mux.Handle("POST /web/notification-email/unsubscribe", protect(h.setNotificationEmailUnsubscribed))
 	mux.HandleFunc("GET "+notificationEmailConfirmPath, func(w http.ResponseWriter, r *http.Request) {
 		h.confirmNotificationEmail(w, r, trustedOrigin)
 	})
