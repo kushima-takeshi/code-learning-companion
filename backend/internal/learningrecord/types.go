@@ -41,10 +41,11 @@ type Record struct {
 
 // RecordSummary omits answers, feedback and internal ownership information.
 type RecordSummary struct {
-	ID         string    `json:"id"`
-	Theme      string    `json:"theme"`
-	Repository string    `json:"repository,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID          string    `json:"id"`
+	Theme       string    `json:"theme"`
+	Repository  string    `json:"repository,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	ReviewEnded bool      `json:"review_ended,omitempty"`
 }
 
 type ListPage struct {
