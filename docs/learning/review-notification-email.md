@@ -79,6 +79,6 @@ stateDiagram-v2
 ## 未決
 
 - [設定画面](notification-email-settings.md)はホームに置く。専用の `/settings` への移動は設定項目が増えてから行う。
-- 復習停止・削除後の送信抑止は、復習終了と記録削除の機能の後。日次通知は[本人の確認済みアドレス](review-notification-log.md)へ送る。
+- 日次通知は[本人の確認済みアドレス](review-notification-log.md)へ送る。終了した復習は候補件数から外れる。
 - 通知時刻は08:00 JST固定。計画にあるタイムゾーン・通知時刻の設定は未対応。
 - 退会時に復習通知の送信記録まで消すかは[仕様06](../specs/06-data-lifecycle.md#削除と失効)で未決。
