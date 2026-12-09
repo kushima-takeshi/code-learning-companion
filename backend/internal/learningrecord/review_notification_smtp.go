@@ -22,18 +22,6 @@ type SMTPMailSender struct {
 	From     string
 }
 
-type SMTPReviewMailSender struct {
-	SMTPMailSender
-	To string
-}
-
-func (s SMTPReviewMailSender) Send(ctx context.Context, message ReviewMail) error {
-	if message.To != s.To || !singleSMTPAddress(s.To) {
-		return fmt.Errorf("review email recipient must match the single configured address")
-	}
-	return s.SMTPMailSender.Send(ctx, message)
-}
-
 func (s SMTPMailSender) Send(ctx context.Context, message ReviewMail) error {
 	if !singleSMTPAddress(message.To) {
 		return fmt.Errorf("SMTP recipient must be a single email address")

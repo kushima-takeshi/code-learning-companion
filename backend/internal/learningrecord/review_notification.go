@@ -21,7 +21,6 @@ type ReviewMailSender interface {
 
 type ReviewNotificationDelivery struct {
 	Sender ReviewMailSender
-	To     string
 	AppURL string
 	Logf   func(string, ...any)
 }
@@ -50,8 +49,8 @@ func (s *Service) SendDueReviewNotifications(ctx context.Context, now time.Time,
 	if delivery.Logf == nil {
 		delivery.Logf = log.Printf
 	}
-	if delivery.Sender == nil || delivery.To == "" {
-		delivery.Logf("review notifications skipped: SMTP or recipient is not configured")
+	if delivery.Sender == nil {
+		delivery.Logf("review notifications skipped: SMTP is not configured")
 		return nil
 	}
 
@@ -77,9 +76,10 @@ func (s *Service) listDueReviewNotifications(ctx context.Context, now time.Time,
 			SELECT 1 FROM review_notification_days AS day
 			WHERE day.user_id = record.user_id AND day.notified_on = $3::text::date
 		  )
-		  AND NOT EXISTS (
+		  AND EXISTS (
 			SELECT 1 FROM review_notification_emails AS email
-			WHERE email.user_id = record.user_id AND email.unsubscribed_at IS NOT NULL
+			WHERE email.user_id = record.user_id
+			  AND email.verified_email IS NOT NULL AND email.unsubscribed_at IS NULL
 		  )
 		GROUP BY record.user_id
 		ORDER BY record.user_id
@@ -134,22 +134,26 @@ func (s *Service) sendReviewNotification(ctx context.Context, now time.Time, not
 		return nil
 	}
 
-	// A stop committed after candidate selection is visible once we hold the user lock.
-	var unsubscribed bool
+	// Lock users before emails, as unsubscribe does. This read sees stops,
+	// address changes, and verified address removals committed since selection.
+	var verifiedEmail sql.NullString
+	var unsubscribedAt sql.NullTime
 	err = tx.QueryRowContext(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM review_notification_emails WHERE user_id = $1 AND unsubscribed_at IS NOT NULL
-		)
-	`, userID).Scan(&unsubscribed)
+		SELECT verified_email, unsubscribed_at
+		FROM review_notification_emails WHERE user_id = $1 FOR UPDATE
+	`, userID).Scan(&verifiedEmail, &unsubscribedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("check review notification subscription: %w", err)
 	}
-	if unsubscribed {
+	if !verifiedEmail.Valid || unsubscribedAt.Valid {
 		return nil
 	}
 
 	if err := delivery.Sender.Send(ctx, ReviewMail{
-		To:      delivery.To,
+		To:      verifiedEmail.String,
 		Subject: "復習のお知らせ",
 		Body:    fmt.Sprintf("期限到来の復習: %d件\r\n%s\r\n", notification.dueCount, delivery.AppURL),
 	}); err != nil {

@@ -76,7 +76,6 @@ func main() {
 	}
 	learningRecords := learningrecord.New(database)
 	notificationDelivery := learningrecord.ReviewNotificationDelivery{
-		To: cfg.ReviewNotificationTo,
 		// 実送信でも、リンクにはCORSの許可元と同じフロントのURLを使う。
 		AppURL: cfg.CORSOrigin,
 	}
@@ -90,12 +89,7 @@ func main() {
 			From:     cfg.SMTPFrom,
 		}
 		emailDelivery.Sender = smtpSender
-		if cfg.ReviewNotificationTo != "" {
-			notificationDelivery.Sender = learningrecord.SMTPReviewMailSender{
-				SMTPMailSender: smtpSender,
-				To:             cfg.ReviewNotificationTo,
-			}
-		}
+		notificationDelivery.Sender = smtpSender
 	}
 	go learningrecord.RunReviewNotificationSchedule(ctx, learningrecord.ReviewNotificationSchedule{
 		Interval: learningrecord.ReviewNotificationInterval,

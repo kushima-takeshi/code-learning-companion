@@ -10,24 +10,21 @@ import (
 	"testing"
 )
 
-func TestSMTPReviewMailSenderRejectsUnsafeRecipient(t *testing.T) {
-	const multiple = "review@example.test, other@example.test"
-	const injected = "review@example.test\r\nBcc: other@example.test"
-	for _, tc := range []struct{ configured, to string }{
-		{notificationTo, "other@example.test"},
-		{multiple, multiple},
-		{injected, injected},
+func TestSMTPMailSenderRejectsUnsafeRecipient(t *testing.T) {
+	sender := SMTPMailSender{From: "sender@example.test"}
+	for _, to := range []string{
+		"review@example.test, other@example.test",
+		"review@example.test\r\nBcc: other@example.test",
 	} {
-		sender := SMTPReviewMailSender{To: tc.configured}
-		err := sender.Send(t.Context(), ReviewMail{To: tc.to})
-		if err == nil || !strings.Contains(err.Error(), "single configured address") {
-			t.Errorf("宛先 %q の検証エラー = %v", tc.to, err)
+		err := sender.Send(t.Context(), ReviewMail{To: to})
+		if err == nil || !strings.Contains(err.Error(), "SMTP recipient must be a single email address") {
+			t.Errorf("宛先 %q の検証エラー = %v", to, err)
 		}
 	}
 }
 
 func TestWriteReviewMail(t *testing.T) {
-	want := ReviewMail{To: notificationTo, Subject: "復習のお知らせ", Body: notificationBody(2)}
+	want := ReviewMail{To: "review@example.test", Subject: "復習のお知らせ", Body: notificationBody(2)}
 	var buf bytes.Buffer
 	if err := writeReviewMail(&buf, "sender@example.test", want); err != nil {
 		t.Fatal(err)
