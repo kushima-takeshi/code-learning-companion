@@ -5,8 +5,42 @@
 # - pull_request: プルリクエストの作成と、そのブランチへの追加の push
 # - push の branches: main へ入った直後（マージや、main への直接 push）
 #
-# backend、frontend、mcp は別ジョブで、互いに待たずに同時に進む。
+# 検査は、結果が変わり得るジョブだけ実行する。
+# pull_request でも、main への push でも、同じ基準にする。
+# main への push だからといって、3つとも実行はしない。
+#
+# ワークフローの起動条件に paths は付けない。
+# ここで起動そのものを省くと、必須チェックが pending のまま残り、
+# マージできなくなる。
+# 関係ないジョブも起動し、中身のステップだけを省いて成功で終える。
+# ジョブ自体を if で省くと、画面上は skipped になる。
+# changes が失敗したときに下のジョブまで省かれると、
+# 検査しないまま通過し得るので、失敗したときは検査を実行する。
+#
+# パスの決め方は、上から順に、最初に当たったものを使う。
+# - 末尾が .md（場所はどこでも）: 検査しない。
+#   backend/README.md だけ変わっても backend は動かさない。
+#   gofmt、go vet、go test、npm の lint / test / build は Markdown を見ない。
+# - docs/ 以下: 検査しない。画像など .md 以外も含む。
+# - リポジトリ直下の .gitignore と .env.example: 検査しない。
+#   3つのジョブはこれらのファイルを読まない。
+#   CI の環境変数は、このワークフローが直接設定する。
+# - backend/ : backend
+# - frontend/ : frontend
+# - mcp/ : mcp
+# - .github/workflows/ または docker-compose.yml: 3つとも。
+#   検査の手順、または揃えている Postgres と Node の版が変わるため。
+# - それ以外: 影響を決めきれないので 3つとも。
+#   新しい種類のファイルを足したときに、黙って検査を省かない。
+#
+# 比較できないときは、省かずに 3つとも実行する。
+# 初回の push（比較先が全ゼロ）、force push で旧コミットを取れない、
+# base が無い、取得に失敗した、などが該当する。
+#
+# 先に changes が、変更ファイルから検査するジョブを決める。
+# backend、frontend、mcp はそのあと、互いに待たずに同時に進む。
 # どれかが失敗すると、このワークフロー全体が失敗になる。
+# 関係ないジョブは中身を省き、成功で終える。失敗にはしない。
 
 name: CI
 
@@ -22,8 +56,162 @@ permissions:
   contents: read
 
 jobs:
+  # 変更ファイルを見て、各ジョブが検査を実行するかを決める。
+  # 出力が文字列の false のときだけ、そのジョブは中身を省く。
+  # このジョブが失敗したときや、出力が空のときは、下のジョブが検査を実行する。
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      mcp: ${{ steps.filter.outputs.mcp }}
+    steps:
+      # 比較先が履歴に含まれるように、浅いコピーにしない。
+      # 通常の push と pull_request は、これで前の先端や base を比較できる。
+      # force push で届かなくなった旧コミットは、次のステップで SHA を直接取る。
+      - name: コードを取得する
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # pull_request では、ベースの先端と、実際に検査するマージコミットを比べる。
+      # push では、push 前の先端と push 後の先端を比べる。
+      # 直前の1コミットだけではない。一度に複数コミットを push しても、
+      # その間に変わったファイルが対象になる。
+      # 名前の変更は、古いパスと新しいパスの両方を変更として数える。
+      # backend から frontend へ移したファイルを、frontend だけにしない。
+      - name: 変更ファイルから検査対象を決める
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          # Actions の run は既定で set -e と pipefail。
+          # 失敗し得るコマンドは if か || で受ける。
+          # git diff は、差分があると終了コード 1 の版がある。
+
+          summary() {
+            {
+              echo "## 検査の振り分け"
+              echo
+              echo "$1"
+              echo
+              echo "- backend: $2"
+              echo "- frontend: $3"
+              echo "- mcp: $4"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          emit() {
+            echo "backend=$1" >> "$GITHUB_OUTPUT"
+            echo "frontend=$2" >> "$GITHUB_OUTPUT"
+            echo "mcp=$3" >> "$GITHUB_OUTPUT"
+            echo "判定: backend=$1 frontend=$2 mcp=$3"
+          }
+
+          run_all() {
+            echo "$1"
+            echo "::warning::$1"
+            summary "$1" true true true
+            emit true true true
+            exit 0
+          }
+
+          case "${EVENT_NAME}" in
+            pull_request|push) ;;
+            *)
+              run_all "想定外のイベント (${EVENT_NAME}) のため、すべての検査を実行する"
+              ;;
+          esac
+
+          if [ -z "${BASE_SHA}" ] || printf '%s' "$BASE_SHA" | grep -Eq '^0+$'; then
+            run_all "比較先のコミットが無いため、すべての検査を実行する（初回の push など）"
+          fi
+
+          if ! printf '%s' "$BASE_SHA" | grep -Eq '^[0-9a-fA-F]{40}$|^[0-9a-fA-F]{64}$'; then
+            run_all "比較先のコミット番号が不正なため、すべての検査を実行する"
+          fi
+
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "比較先 ${BASE_SHA} が手元に無いので取得する"
+            if ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+              run_all "比較先 ${BASE_SHA} を取得できないため、すべての検査を実行する"
+            fi
+            if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+              run_all "比較先 ${BASE_SHA} がリポジトリに無いため、すべての検査を実行する"
+            fi
+          fi
+
+          head_now=$(git rev-parse HEAD)
+          if [ "$head_now" != "$HEAD_SHA" ]; then
+            run_all "チェックアウトした ${head_now} が検査対象 ${HEAD_SHA} と違うため、すべての検査を実行する"
+          fi
+
+          echo "比較: ${BASE_SHA} と ${HEAD_SHA}"
+          tmp=$(mktemp)
+          status=0
+          git diff -z --name-only --no-renames "$BASE_SHA" HEAD > "$tmp" || status=$?
+          if [ "$status" -gt 1 ]; then
+            rm -f "$tmp"
+            run_all "変更ファイルの比較に失敗したため、すべての検査を実行する"
+          fi
+
+          backend=false
+          frontend=false
+          mcp=false
+          unknown=false
+
+          while IFS= read -r -d '' f; do
+            echo "変更: ${f}"
+            case "$f" in
+              *.md|docs|docs/*|.gitignore|.env.example)
+                ;;
+              backend|backend/*)
+                backend=true
+                ;;
+              frontend|frontend/*)
+                frontend=true
+                ;;
+              mcp|mcp/*)
+                mcp=true
+                ;;
+              .github/workflows|.github/workflows/*|docker-compose.yml)
+                backend=true
+                frontend=true
+                mcp=true
+                ;;
+              *)
+                echo "分類できない変更: ${f}"
+                unknown=true
+                ;;
+            esac
+          done < "$tmp"
+          rm -f "$tmp"
+
+          if [ "$unknown" = true ]; then
+            echo "分類できないファイルがあるため、すべての検査を実行する"
+            backend=true
+            frontend=true
+            mcp=true
+          fi
+
+          reason="変更ファイルから検査対象を決めた"
+          if [ "$backend" = false ] && [ "$frontend" = false ] && [ "$mcp" = false ]; then
+            reason="検査の結果を変え得る変更は無い"
+          fi
+          summary "$reason" "$backend" "$frontend" "$mcp"
+          emit "$backend" "$frontend" "$mcp"
+
   backend:
     name: backend
+    needs: changes
+    # changes が失敗しても、このジョブは起動して検査を実行する。
+    # キャンセルされたときだけ起動しない。
+    # ジョブ自体は省かない。中身を省いても、このジョブは成功で終える。
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # テストが止まったときに、ランナーを長時間占有しないようにする。
     timeout-minutes: 20
@@ -34,6 +222,8 @@ jobs:
     # 公開されたポートの 127.0.0.1 にする。localhost だと IPv6 を先に試して
     # 接続できないことがある。
     # health-cmd が成功するまで、下のステップは始まらない。
+    # services はステップの if では止められない。
+    # 検査を省くときも、PostgreSQL の起動だけは行われる。
     services:
       postgres:
         image: postgres:16-alpine
@@ -66,14 +256,32 @@ jobs:
     steps:
       # 検査するコミットのファイルをランナーへコピーする。
       # これがないと、テスト対象のソースが実行環境にない。
+      # 検査を省くときも取得する。このあとの確認ステップが backend を
+      # カレントにするため、ディレクトリが先に必要になる。
       - name: コードを取得する
         uses: actions/checkout@v7
+
+      # 出力が false のときだけ検査本体を省く。
+      # changes の失敗や、出力が空のときは実行する側に倒す。
+      - name: 検査が必要か確認する
+        id: gate
+        env:
+          SHOULD_RUN: ${{ needs.changes.result != 'success' || needs.changes.outputs.backend != 'false' }}
+        run: |
+          if [ "$SHOULD_RUN" = "false" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "backend に影響する変更がないため、検査本体は実行しない"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "backend の検査を実行する"
+          fi
 
       # go.mod が要求する Go 1.26 系をインストールする。
       # 1.26.10 は、このワークフローを書いた時点の 1.26 系の最新パッチ。
       # 手元と CI でコンパイラが違うと、vet やテストの結果が食い違う。
       # go.sum はリポジトリ直下にないので、キャッシュの照合先を明示する。
       - name: Goを用意する
+        if: steps.gate.outputs.run == 'true'
         uses: actions/setup-go@v7
         with:
           go-version: "1.26.10"
@@ -82,16 +290,19 @@ jobs:
       # 依存モジュールをダウンロードする。
       # ここで失敗すれば、テストの不具合ではなく取得の失敗だと切り分けられる。
       - name: モジュールを取得する
+        if: steps.gate.outputs.run == 'true'
         run: go mod download
 
       # コンパイルは通っても疑わしい書き方を報告する。
       # テストより先に、明らかな誤りを短時間で見つける。
       - name: go vetを実行する
+        if: steps.gate.outputs.run == 'true'
         run: go vet ./...
 
       # gofmt -l は、整形結果と違うファイルの名前だけを表示する。
       # 1件でもあれば整形忘れとして失敗させる。CI上ではファイルを書き換えない。
       - name: gofmtの差分を検査する
+        if: steps.gate.outputs.run == 'true'
         run: |
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then
@@ -105,10 +316,16 @@ jobs:
       # PR取り込みと MinIO の統合テストは、既存のオプトイン変数を付けないのでスキップされる。
       # それらはオブジェクトストレージが必要で、このジョブには MinIO を置いていない。
       - name: テストを実行する
+        if: steps.gate.outputs.run == 'true'
         run: go test ./... -count=1
 
   frontend:
     name: frontend
+    needs: changes
+    # changes が失敗しても、このジョブは起動して検査を実行する。
+    # キャンセルされたときだけ起動しない。
+    # ジョブ自体は省かない。中身を省いても、このジョブは成功で終える。
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # インストールやビルドが止まったときに、ランナーを長時間占有しないようにする。
     timeout-minutes: 15
@@ -121,12 +338,29 @@ jobs:
     steps:
       # 検査するコミットのファイルをランナーへコピーする。
       # これがないと、lint とビルドの対象ファイルが実行環境にない。
+      # 検査を省くときも取得する。確認ステップが frontend をカレントにするため。
       - name: コードを取得する
         uses: actions/checkout@v7
+
+      # 出力が false のときだけ検査本体を省く。
+      # changes の失敗や、出力が空のときは実行する側に倒す。
+      - name: 検査が必要か確認する
+        id: gate
+        env:
+          SHOULD_RUN: ${{ needs.changes.result != 'success' || needs.changes.outputs.frontend != 'false' }}
+        run: |
+          if [ "$SHOULD_RUN" = "false" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "frontend に影響する変更がないため、検査本体は実行しない"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "frontend の検査を実行する"
+          fi
 
       # docker-compose.yml の frontend と同じ Node 22 系を入れる。
       # package-lock.json を照合して、依存の再ダウンロードを次回以降短くする。
       - name: Node.jsを用意する
+        if: steps.gate.outputs.run == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -136,25 +370,34 @@ jobs:
       # lockfile どおりに依存を入れる。
       # npm install と違い lockfile を書き換えないので、手元と CI で入る版がずれない。
       - name: 依存パッケージをインストールする
+        if: steps.gate.outputs.run == 'true'
         run: npm ci
 
       # package.json の lint（oxlint）を実行する。
       # ビルドの前に、明らかな書き方の問題を見つける。
       - name: lintを実行する
+        if: steps.gate.outputs.run == 'true'
         run: npm run lint
 
       # package.json の test（vitest run）で画面テストを実行する。
       # コンポーネントを模擬ブラウザで描画し、APIの応答はモックする。
       - name: テストを実行する
+        if: steps.gate.outputs.run == 'true'
         run: npm test
 
       # TypeScript の型検査と、本番用のビルドを実行する。
       # 開発サーバでは動いても、型やバンドルの段階で落ちることがある。
       - name: ビルドを実行する
+        if: steps.gate.outputs.run == 'true'
         run: npm run build
 
   mcp:
     name: mcp
+    needs: changes
+    # changes が失敗しても、このジョブは起動して検査を実行する。
+    # キャンセルされたときだけ起動しない。
+    # ジョブ自体は省かない。中身を省いても、このジョブは成功で終える。
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -164,17 +407,35 @@ jobs:
       - name: コードを取得する
         uses: actions/checkout@v7
 
+      # 出力が false のときだけ検査本体を省く。
+      # changes の失敗や、出力が空のときは実行する側に倒す。
+      - name: 検査が必要か確認する
+        id: gate
+        env:
+          SHOULD_RUN: ${{ needs.changes.result != 'success' || needs.changes.outputs.mcp != 'false' }}
+        run: |
+          if [ "$SHOULD_RUN" = "false" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "mcp に影響する変更がないため、検査本体は実行しない"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "mcp の検査を実行する"
+          fi
+
       # mcp は標準ライブラリだけを使う。go.sum は無い。
       - name: Goを用意する
+        if: steps.gate.outputs.run == 'true'
         uses: actions/setup-go@v7
         with:
           go-version: "1.26.10"
           cache: false
 
       - name: go vetを実行する
+        if: steps.gate.outputs.run == 'true'
         run: go vet ./...
 
       - name: gofmtの差分を検査する
+        if: steps.gate.outputs.run == 'true'
         run: |
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then
@@ -184,4 +445,5 @@ jobs:
           fi
 
       - name: テストを実行する
+        if: steps.gate.outputs.run == 'true'
         run: go test ./... -count=1
