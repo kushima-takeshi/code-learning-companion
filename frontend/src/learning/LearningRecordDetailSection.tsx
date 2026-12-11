@@ -3,12 +3,14 @@ import {
   getLearningRecord,
   reviewResults,
   saveReviewResult,
+  setReviewEnded,
   type LearningRecordDetail,
   type ReviewResult,
 } from "../api/learningRecords"
 import "./LearningRecordDetailSection.css"
 
 function reviewHeading(review: LearningRecordDetail["review"]) {
+  if (review.ended) return "終了"
   if (review.completed) return "復習完了"
   const stage = `復習 ${review.stage}回目`
   if (review.due) return stage
@@ -31,10 +33,11 @@ export function LearningRecordDetailSection({
   const [result, setResult] = useState<LearningRecordDetail | "loading" | "not-found" | "failed">("loading")
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [endError, setEndError] = useState(false)
   const [copyState, setCopyState] = useState<"copying" | "copied" | "failed">()
   const saveRequest = useRef<AbortController | null>(null)
   const review = typeof result === "object" ? result.review : undefined
-  const canReview = review && !review.completed && review.due
+  const canReview = review && !review.ended && !review.completed && review.due
 
   useEffect(() => {
     const controller = new AbortController()
@@ -80,6 +83,7 @@ export function LearningRecordDetailSection({
     saveRequest.current = controller
     setSaving(true)
     setSaveError(null)
+    setEndError(false)
 
     try {
       const outcome = await saveReviewResult(
@@ -98,6 +102,35 @@ export function LearningRecordDetailSection({
       }
     } catch {
       if (!controller.signal.aborted) setSaveError("復習の結果を保存できませんでした")
+    } finally {
+      saveRequest.current = null
+      if (!controller.signal.aborted) setSaving(false)
+    }
+  }
+
+  async function handleSetReviewEnded(ended: boolean) {
+    if (typeof result !== "object" || saveRequest.current) return
+
+    const controller = new AbortController()
+    saveRequest.current = controller
+    setSaving(true)
+    setEndError(false)
+    setSaveError(null)
+
+    try {
+      const outcome = await setReviewEnded(encodedRecordId, ended, controller.signal)
+      if (controller.signal.aborted) return
+
+      if (outcome === "unauthorized") {
+        onSessionExpired()
+      } else if (outcome === "not-found") {
+        setEndError(true)
+      } else {
+        setResult({ ...result, review: outcome.review })
+        setCopyState(undefined)
+      }
+    } catch {
+      if (!controller.signal.aborted) setEndError(true)
     } finally {
       saveRequest.current = null
       if (!controller.signal.aborted) setSaving(false)
@@ -156,6 +189,17 @@ export function LearningRecordDetailSection({
                 {copyState === "failed" && <p role="alert">コピーできませんでした</p>}
               </>
             )}
+            {(result.review.ended || !result.review.completed) && (
+              <button
+                className="review-end-button"
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSetReviewEnded(!result.review.ended)}
+              >
+                {result.review.ended ? "再開する" : "復習を終える"}
+              </button>
+            )}
+            {endError && <p role="alert">復習の状態を変更できませんでした</p>}
           </section>
           {result.questions.map(({ prompt, answer, feedback }, index) => (
             <section key={index} aria-labelledby={`question-${index}`}>

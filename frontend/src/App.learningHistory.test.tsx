@@ -10,6 +10,7 @@ function installFetch(
   detail?: (url: URL) => Response | Promise<Response>,
   due: () => Response | Promise<Response> = () => Response.json({ records: [] }),
   saveReview?: (init: RequestInit) => Response | Promise<Response>,
+  changeReviewEnd?: (init: RequestInit) => Response | Promise<Response>,
 ) {
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input)
@@ -52,6 +53,9 @@ function installFetch(
       default:
         if (init?.method === "POST" && saveReview && decodeURIComponent(url.pathname) === `/web${detailPath}/reviews`) {
           return saveReview(init)
+        }
+        if (init?.method === "POST" && changeReviewEnd && url.pathname === `/web${detailPath}/review-end`) {
+          return changeReviewEnd(init)
         }
         if (url.pathname.startsWith("/web/learning-records/") && detail) {
           expect(init?.credentials).toBe("include")
@@ -289,6 +293,7 @@ it("期限到来の復習を詳細で保存し、ホームで期限一覧を再�
   const buttons = within(review.getByRole("button", { name: "できた" }).parentElement!)
     .getAllByRole("button")
   expect(buttons.map((button) => button.textContent)).toEqual(["できた", "一部できた", "もう一度", "判定保留"])
+  expect(review.getByRole("button", { name: "復習を終える" })).toBeEnabled()
 
   await user.click(review.getByRole("button", { name: "できた" }))
   expect(save).toHaveBeenCalledWith(expect.objectContaining({
@@ -299,6 +304,7 @@ it("期限到来の復習を詳細で保存し、ホームで期限一覧を再�
   }))
   expect(window.location.pathname).toBe(encodedPath)
   for (const button of buttons) expect(button).toBeDisabled()
+  expect(review.getByRole("button", { name: "復習を終える" })).toBeDisabled()
   await user.click(review.getByRole("button", { name: "一部できた" }))
   expect(save).toHaveBeenCalledTimes(1)
 
@@ -353,6 +359,122 @@ it.each([
     expect(await screen.findByRole("link", { name: "GitHubでログイン" })).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: detailRecord.theme })).not.toBeInTheDocument()
   }
+})
+
+function renderReviewEnd(
+  review: LearningRecordDetail["review"],
+  changeReviewEnd?: (init: RequestInit) => Response | Promise<Response>,
+) {
+  window.history.replaceState(null, "", detailPath)
+  const detail = vi.fn(() => Response.json({ ...detailRecord, review }))
+  installFetch(emptyList, true, detail, undefined, undefined, changeReviewEnd)
+  return { ...render(<App />), detail }
+}
+
+it.each([
+  { name: "期限到来", review: { ...detailRecord.review, ended: true } },
+  { name: "全段階完了", review: { completed: true, ended: true } as const },
+])("終了した記録は$nameでも復習欄に再開ボタンだけを表示する", async ({ review }) => {
+  renderReviewEnd(review)
+
+  const section = within(await screen.findByRole("region", { name: "終了" }))
+  expect(section.getByRole("heading", { name: "終了" })).toBeInTheDocument()
+  expect(section.getAllByRole("button").map((button) => button.textContent)).toEqual(["再開する"])
+  expect(section.queryByText(/期限/)).not.toBeInTheDocument()
+  const question = detailRecord.questions[0]
+  for (const text of [question.prompt, question.answer.text, question.feedback.explanation]) {
+    expect(screen.getByText(text)).toBeInTheDocument()
+  }
+})
+
+it.each([
+  { action: "復習を終える", ended: true, heading: "終了" },
+  { action: "再開する", ended: false, heading: "復習 2回目" },
+])("「$action」で終了状態を送り、応答の復習状態を表示する", async ({ action, ended, heading }) => {
+  const nextReview = ended ? { ...detailRecord.review, ended: true } : detailRecord.review
+  const change = vi.fn(() => Response.json({ review: nextReview }))
+  const { detail } = renderReviewEnd(
+    ended ? detailRecord.review : { ...detailRecord.review, ended: true }, change,
+  )
+
+  await userEvent.setup().click(await screen.findByRole("button", { name: action }))
+
+  expect(change).toHaveBeenCalledWith(expect.objectContaining({
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ended }),
+  }))
+  const section = within(await screen.findByRole("region", { name: heading }))
+  if (!ended) {
+    for (const result of ["できた", "一部できた", "もう一度", "判定保留"]) {
+      expect(section.getByRole("button", { name: result })).toBeEnabled()
+    }
+  }
+  expect(detail).toHaveBeenCalledTimes(1)
+})
+
+it("終了の送信中は二重送信と結果保存を止め、画面を離れると中断する", async () => {
+  const change = vi.fn((_init: RequestInit) => new Promise<Response>(() => {}))
+  const { unmount } = renderReviewEnd(detailRecord.review, change)
+  const user = userEvent.setup()
+  const button = await screen.findByRole("button", { name: "復習を終える" })
+
+  await user.click(button)
+  expect(button).toBeDisabled()
+  expect(screen.getByRole("button", { name: "できた" })).toBeDisabled()
+  await user.click(button)
+  expect(change).toHaveBeenCalledTimes(1)
+
+  unmount()
+  expect(change.mock.calls[0][0].signal?.aborted).toBe(true)
+})
+
+it("完了かつ終了済みの記録を再開すると復習完了に戻る", async () => {
+  renderReviewEnd(
+    { completed: true, ended: true },
+    () => Response.json({ review: { completed: true } }),
+  )
+
+  await userEvent.setup().click(await screen.findByRole("button", { name: "再開する" }))
+
+  const review = within(await screen.findByRole("region", { name: "復習完了" }))
+  expect(review.queryByRole("button")).not.toBeInTheDocument()
+})
+
+it("終了・再開の応答が401ならログイン表示に戻る", async () => {
+  renderReviewEnd(detailRecord.review, () => new Response(null, { status: 401 }))
+
+  await userEvent.setup().click(await screen.findByRole("button", { name: "復習を終える" }))
+
+  expect(await screen.findByRole("link", { name: "GitHubでログイン" })).toBeInTheDocument()
+})
+
+it.each([
+  { failure: "404", respond: () => new Response(null, { status: 404 }) },
+  { failure: "通信失敗", respond: () => Promise.reject(new Error("offline")) },
+])("終了・再開が$failureならエラーを表示し、同じ操作を再試行できる", async ({ respond }) => {
+  renderReviewEnd(detailRecord.review, respond)
+  const button = await screen.findByRole("button", { name: "復習を終える" })
+
+  await userEvent.setup().click(button)
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("復習の状態を変更できませんでした")
+  expect(button).toBeEnabled()
+})
+
+it("履歴には終了した記録も残り、その行だけに終了バッジを表示する", async () => {
+  installFetch(() => Response.json({
+    records: [{ ...record("1"), review_ended: true }, record("2")],
+    has_more: false,
+  }))
+  render(<App />)
+
+  const history = within(await screen.findByRole("region", { name: "学習履歴" }))
+  const ended = await history.findByRole("link", { name: "学習テーマ 1" })
+  expect(within(ended.closest("li")!).getByText("終了")).toBeInTheDocument()
+  const active = history.getByRole("link", { name: "学習テーマ 2" })
+  expect(within(active.closest("li")!).queryByText("終了")).not.toBeInTheDocument()
 })
 
 it("一覧から詳細を開き、記録の各項目と任意の回答コードを表示し、一覧へ戻れる", async () => {
@@ -454,7 +576,8 @@ it("詳細URLを直接開き、リポジトリがない期限前の記録は復�
   const heading = `復習 3回目（期限 ${deadline.getMonth() + 1}月${deadline.getDate()}日）`
   expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument()
   expect(screen.queryByText(/^リポジトリ/)).not.toBeInTheDocument()
-  expect(within(screen.getByRole("region", { name: heading })).queryByRole("button")).not.toBeInTheDocument()
+  const review = within(screen.getByRole("region", { name: heading }))
+  expect(review.getAllByRole("button").map((button) => button.textContent)).toEqual(["復習を終える"])
   expect(list).not.toHaveBeenCalled()
   expect(dueList).not.toHaveBeenCalled()
 })
