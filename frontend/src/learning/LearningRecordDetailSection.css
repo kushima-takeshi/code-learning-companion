@@ -48,7 +48,19 @@
   font: inherit;
 }
 
-.resume-copy-button:disabled {
+.review-end-button {
+  display: block;
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #c46a00;
+  border-radius: 0.375rem;
+  background: #ffe2b8;
+  color: #302214;
+  font: inherit;
+}
+
+.resume-copy-button:disabled,
+.review-end-button:disabled {
   opacity: 0.65;
 }
 

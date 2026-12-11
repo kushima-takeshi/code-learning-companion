@@ -3,6 +3,7 @@ import {
   listLearningRecords,
   type LearningRecordSummary,
 } from "../api/learningRecords"
+import "./LearningHistorySection.css"
 
 function groupRecords(records: LearningRecordSummary[]) {
   const byRepository = new Map<string, LearningRecordSummary[]>()
@@ -90,6 +91,7 @@ export function LearningHistorySection({
                   <a href={`/learning-records/${encodeURIComponent(record.id)}`} onClick={onNavigate}>
                     {record.theme}
                   </a>
+                  {record.review_ended && <span className="review-ended-badge">終了</span>}
                 </p>
                 <p>
                   保存日時：

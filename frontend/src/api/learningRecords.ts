@@ -5,6 +5,7 @@ export type LearningRecordSummary = {
   theme: string
   repository?: string
   created_at: string
+  review_ended?: boolean
 }
 
 export type LearningRecordPage = {
@@ -57,7 +58,9 @@ export async function listDueReviews(signal: AbortSignal): Promise<DueReview[] |
 
 export type LearningRecordDetail = LearningRecordSummary & {
   request_id: string
-  review: { completed: true } | { completed: false; stage: number; due_at: string; due: boolean }
+  review: { ended?: boolean } & (
+    { completed: true } | { completed: false; stage: number; due_at: string; due: boolean }
+  )
   questions: {
     type: string
     prompt: string
@@ -102,4 +105,23 @@ export async function getLearningRecord(
   }
 
   return (await response.json()) as LearningRecordDetail
+}
+
+export async function setReviewEnded(
+  encodedRecordId: string,
+  ended: boolean,
+  signal: AbortSignal,
+): Promise<{ review: LearningRecordDetail["review"] } | "unauthorized" | "not-found"> {
+  const response = await fetch(`${apiBaseURL()}/web/learning-records/${encodedRecordId}/review-end`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ended }),
+    signal,
+  })
+
+  if (response.status === 200) return (await response.json()) as { review: LearningRecordDetail["review"] }
+  if (response.status === 401) return "unauthorized"
+  if (response.status === 404) return "not-found"
+  throw new Error(`failed to change review end state: ${response.status}`)
 }
