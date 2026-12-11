@@ -11,9 +11,10 @@ API契約は [仕様04](../specs/04-review.md)。画面の配置は [仮の画�
 ```mermaid
 stateDiagram-v2
     [*] --> 取得中: 詳細を取得
-    取得中 --> 結果を選べる: review.due が true
-    取得中 --> 期限前: review.due が false
-    取得中 --> 復習完了: review.completed が true
+    取得中 --> 結果を選べる: 未終了で期限到来
+    取得中 --> 期限前: 未終了で期限前
+    取得中 --> 復習完了: 未終了で全段階完了
+    取得中 --> 終了: review.ended が true
     取得中 --> GitHubログイン: 401
     結果を選べる --> 保存中: いずれかの結果を押す
     保存中 --> ホーム: 201、期限一覧を再取得
@@ -25,7 +26,7 @@ stateDiagram-v2
 
 ## 呼び出しの流れ
 
-1. `learning/LearningRecordDetailSection.tsx:loadRecord` → `api/learningRecords.ts:getLearningRecord`。詳細の `review` で段階・期限または完了を表示する。`due` が `true` なら結果ボタンを表示する。
+1. `learning/LearningRecordDetailSection.tsx:loadRecord` → `api/learningRecords.ts:getLearningRecord`。詳細の `review` で復習欄を表示する。結果ボタンは未終了・未完了で期限が来た場合に出す。[復習の終了・再開](review-end.md)
 2. `learning/LearningRecordDetailSection.tsx:handleSaveReview` → `api/learningRecords.ts:saveReviewResult`。Cookie付きの `POST /web/learning-records/{id}/reviews` に、選んだ `result` と表示中の `stage` を送る。
 3. `internal/learningrecord/handler_review.go:saveReview` → `internal/learningrecord/review.go:Service.saveReview`。SQLは本人の記録で指定段階が未保存の最小段階に合うときに結果を挿入する。詳細は [復習結果の保存API](web-review-results.md) を参照する。
 4. 201では `App.tsx:navigate` が `pushState` とパスの更新でホームを表示し、`learning/DueReviewsSection.tsx:loadDueReviews` が期限一覧を再取得する。401では `App.tsx:handleSessionExpired` を呼ぶ。
