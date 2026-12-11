@@ -14,9 +14,9 @@ Webにログインした本人が、保存した学習記録をアプリで見�
 
 1. `cmd/server/main.go:main` → `learningrecord/handler_web.go:RegisterWebRoutes`。Web用パスをセッション認証と `CrossOriginProtection` の内側に登録する。
 2. `auth/middleware.go:RequireAPIAuth` → `auth/middleware.go:requireAuth` → `auth/store.go:FindUserByTokenHash`。セッションCookieをハッシュ化し、有効期限内のセッションの本人をSQLで取得する。本人をリクエストのコンテキストへ入れる。
-3. 一覧は `learningrecord/handler_web.go:listWeb` → `learningrecord/handler.go:listPage` → `learningrecord/list.go:List`。SQLは `WHERE user_id = $1` で絞り、`created_at DESC, id DESC` で最大 `limit + 1` 件を読む。余分な1件で `has_more` を決める。
+3. 一覧は `learningrecord/handler_web.go:listWeb` → `learningrecord/handler.go:listPage` → `learningrecord/list.go:List`。SQLは `WHERE user_id = $1` で絞り、`created_at DESC, id DESC` で最大 `limit + 1` 件を読む。余分な1件で `has_more` を決める。終了中の記録だけ `review_ended: true` が付く。
 4. 詳細は `learningrecord/handler_get.go:getWeb` → 同ファイルの `getRecord` → `learningrecord/query.go:Get`。パスのUUIDを正規化し、SQLは `WHERE id = $1 AND user_id = $2` で読む。行がなければ404になる。
-5. `learningrecord/handler_get.go:getWeb` → `learningrecord/review.go:getReviewStatus`。本人の1件について、`LEFT JOIN LATERAL` で `nextReviewStage` の結果を取り、`reviewDueAt` で期限を求める。次の段階があれば `due_at <= s.now()` の結果も返し、段階がなければ `completed: true` だけを返す。`getWeb` が `learningrecord/handler_record.go:publicRecord` の記録に `review` を加えて応答する。
+5. `learningrecord/handler_get.go:getWeb` → `learningrecord/review.go:getReviewStatus`。本人の1件について、`LEFT JOIN LATERAL` で `nextReviewStage` の結果を取り、`reviewDueAt` で期限を求める。次の段階があれば `due_at <= s.now()` の結果も返し、段階がなければ `completed: true` を返す。[終了中](review-end.md)だけ `ended: true` も付く。`getWeb` が `learningrecord/handler_record.go:publicRecord` の記録に `review` を加えて応答する。
 
 ## 関数ごとの表
 
@@ -30,7 +30,7 @@ Webにログインした本人が、保存した学習記録をアプリで見�
 | `getWeb` | Webの詳細応答を組み立てる | 本人ID、HTTPリクエスト | 記録と `review` のJSON、または400・404・500 | なし |
 | `getRecord` | UUIDを検証し本人の記録を読む | 本人ID、パスのID | `Record` と取得の成否。失敗時は400・404・500を応答 | なし |
 | `Service.Get` | SQLで本人の1件を読む | 本人ID、正規化した記録ID | `Record` またはエラー | なし |
-| `Service.getReviewStatus` | SQLで現在の復習を求める | 本人ID、記録ID、サーバー時刻 | 段階・期限・到来の有無、完了、またはエラー | なし |
+| `Service.getReviewStatus` | SQLで現在の復習を求める | 本人ID、記録ID、サーバー時刻 | 段階・期限・到来の有無、完了、終了、またはエラー | なし |
 
 ## なぜそうしたか
 

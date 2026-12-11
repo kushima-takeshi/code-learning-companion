@@ -280,6 +280,8 @@ func TestGetByRequestIDIntegration(t *testing.T) {
 	}
 }
 
+const reviewEndMigration = "000012_learning_record_review_ended.up.sql"
+
 func newIntegrationDB(t *testing.T, extraMigrations ...string) *sql.DB {
 	t.Helper()
 
@@ -325,7 +327,9 @@ func newIntegrationDB(t *testing.T, extraMigrations ...string) *sql.DB {
 		"000004_learning_records.up.sql",
 		"000007_learning_record_repository.up.sql",
 	}
-	for _, name := range append(migrations, extraMigrations...) {
+	migrations = append(migrations, extraMigrations...)
+	migrations = append(migrations, reviewEndMigration)
+	for _, name := range migrations {
 		body, err := os.ReadFile(filepath.Join("..", "..", "migrations", name))
 		if err != nil {
 			t.Fatal(err)

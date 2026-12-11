@@ -46,6 +46,8 @@ func (h *Handler) saveReview(w http.ResponseWriter, r *http.Request, userID stri
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "record_not_found"})
+	case errors.Is(err, errReviewEnded):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "review_ended"})
 	case errors.Is(err, errReviewConflict):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "review_conflict"})
 	case err != nil:

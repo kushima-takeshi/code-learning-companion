@@ -72,6 +72,7 @@ func (s *Service) listDueReviewNotifications(ctx context.Context, now time.Time,
 		FROM learning_records AS record
 		CROSS JOIN LATERAL (` + nextReviewStage + `) AS next
 		WHERE record.created_at <= $1 AND ` + reviewDueAt + ` <= $2
+		  AND record.review_ended_at IS NULL
 		  AND NOT EXISTS (
 			SELECT 1 FROM review_notification_days AS day
 			WHERE day.user_id = record.user_id AND day.notified_on = $3::text::date

@@ -2,6 +2,7 @@ package learningrecord
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -10,6 +11,7 @@ import (
 const firstReviewDelay = 72 * time.Hour
 
 var errReviewConflict = errors.New("learning record review conflict")
+var errReviewEnded = errors.New("learning record review ended")
 
 type dueReview struct {
 	ID         string    `json:"id"`
@@ -21,6 +23,7 @@ type dueReview struct {
 
 type reviewStatus struct {
 	Completed bool       `json:"completed"`
+	Ended     bool       `json:"ended,omitempty"`
 	Stage     int        `json:"stage,omitempty"`
 	DueAt     *time.Time `json:"due_at,omitempty"`
 	Due       *bool      `json:"due,omitempty"`
@@ -44,19 +47,27 @@ const reviewDueAt = `record.created_at + CASE next.stage
 	WHEN 3 THEN interval '720 hours'
 END`
 
+type reviewStatusQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 func (s *Service) getReviewStatus(ctx context.Context, userID, recordID string) (reviewStatus, error) {
+	return queryReviewStatus(ctx, s.db, userID, recordID, s.now())
+}
+
+func queryReviewStatus(ctx context.Context, db reviewStatusQuerier, userID, recordID string, now time.Time) (reviewStatus, error) {
 	const query = `
-		SELECT stage IS NULL, COALESCE(stage, 0), due_at, due_at <= $3
+		SELECT stage IS NULL, ended, COALESCE(stage, 0), due_at, due_at <= $3
 		FROM (
-			SELECT next.stage, ` + reviewDueAt + ` AS due_at
+			SELECT record.review_ended_at IS NOT NULL AS ended, next.stage, ` + reviewDueAt + ` AS due_at
 			FROM learning_records AS record
 			LEFT JOIN LATERAL (` + nextReviewStage + `) AS next ON true
 			WHERE record.user_id = $1 AND record.id = $2
 		) AS review
 	`
 	var status reviewStatus
-	err := s.db.QueryRowContext(ctx, query, userID, recordID, s.now()).
-		Scan(&status.Completed, &status.Stage, &status.DueAt, &status.Due)
+	err := db.QueryRowContext(ctx, query, userID, recordID, now).
+		Scan(&status.Completed, &status.Ended, &status.Stage, &status.DueAt, &status.Due)
 	if err != nil {
 		return reviewStatus{}, fmt.Errorf("get review status: %w", err)
 	}
@@ -71,7 +82,7 @@ func (s *Service) listDueReviews(ctx context.Context, userID string) ([]dueRevie
 			SELECT record.id, record.theme, record.repository, next.stage, `+reviewDueAt+` AS due_at
 			FROM learning_records AS record
 			CROSS JOIN LATERAL (`+nextReviewStage+`) AS next
-			WHERE record.user_id = $1 AND record.created_at <= $2
+			WHERE record.user_id = $1 AND record.created_at <= $2 AND record.review_ended_at IS NULL
 		) AS reviews
 		WHERE due_at <= $3
 		ORDER BY due_at, id
@@ -100,25 +111,29 @@ func (s *Service) saveReview(ctx context.Context, userID, recordID, result strin
 	// A concurrent insert for that stage leaves this request with no saved row.
 	const query = `
 		WITH owned_record AS (
-			SELECT id, user_id FROM learning_records
+			SELECT id, user_id, review_ended_at IS NOT NULL AS ended FROM learning_records
 			WHERE id = $1 AND user_id = $2
-			FOR KEY SHARE
+			FOR UPDATE
 		), saved AS (
 			INSERT INTO learning_record_reviews (learning_record_id, user_id, stage, result, saved_at)
 			SELECT record.id, record.user_id, next.stage, $3, $4
 			FROM owned_record AS record
 			CROSS JOIN LATERAL (` + nextReviewStage + `) AS next
-			WHERE next.stage = $5
+			WHERE NOT record.ended AND next.stage = $5
 			ON CONFLICT (learning_record_id, stage) DO NOTHING
 			RETURNING stage
 		)
-		SELECT COALESCE((SELECT stage FROM saved), 0) FROM owned_record
+		SELECT COALESCE((SELECT stage FROM saved), 0), ended FROM owned_record
 	`
 	var stage int
-	if err := s.db.QueryRowContext(ctx, query, recordID, userID, result, s.now(), requestedStage).Scan(&stage); err != nil {
+	var ended bool
+	if err := s.db.QueryRowContext(ctx, query, recordID, userID, result, s.now(), requestedStage).Scan(&stage, &ended); err != nil {
 		return 0, fmt.Errorf("save review: %w", err)
 	}
 	if stage == 0 {
+		if ended {
+			return 0, errReviewEnded
+		}
 		return 0, errReviewConflict
 	}
 	return stage, nil

@@ -25,7 +25,7 @@ stateDiagram-v2
 
 1. `cmd/server/main.go:main` は `config/config.go:Load` の設定から配信用の値を作る。ホストと送信元がそろったときに `SMTPMailSender` を渡す。リンクには `config.CORSOrigin` を渡す。
 2. `cmd/server/main.go:main` → `learningrecord/review_notification_schedule.go:RunReviewNotificationSchedule` → 同ファイルの `runReviewNotificationOnce`。起動直後と以降1時間ごとに通知を確認し、エラー時も次の間隔を待つ。停止コンテキストのキャンセルで終える。
-3. `learningrecord/review_notification_schedule.go:runReviewNotificationOnce` → `learningrecord/review_notification.go:Service.SendDueReviewNotifications`。08:00 JST以降に `Service.listDueReviewNotifications` を呼ぶ。PostgreSQLで、期限一覧と同じ `nextReviewStage` と `reviewDueAt` を使い、当日行がないユーザーごとの期限到来件数を読む。確認済みアドレスがない、または配信停止中のユーザーは候補から除く。候補がいて設定が不足していればスキップをログに出す。
+3. `learningrecord/review_notification_schedule.go:runReviewNotificationOnce` → `learningrecord/review_notification.go:Service.SendDueReviewNotifications`。08:00 JST以降に `Service.listDueReviewNotifications` を呼ぶ。PostgreSQLで、期限一覧と同じ `nextReviewStage` と `reviewDueAt` を使い、当日行がないユーザーごとの期限到来件数を読む。[終了中の復習](review-end.md)は件数から除く。確認済みアドレスがない、または配信停止中のユーザーは候補から除く。候補がいて設定が不足していればスキップをログに出す。
 4. `learningrecord/review_notification.go:Service.SendDueReviewNotifications` → 同ファイルの `Service.sendReviewNotification`。ユーザー行を `SELECT ... FOR UPDATE` でロックし、別のSELECTで当日行を再確認する。当日行がなければ、続けて `review_notification_emails` の行をロックして確認済みアドレスと停止状態を読み直す。確認済みアドレスがあり配信中なら、そのアドレスへSMTPで送り、成功時に同じトランザクションで `review_notification_days` に挿入してコミットする。失敗分をまとめて返すまでに、他の対象ユーザーの処理も続ける。
 5. `learningrecord/review_notification.go:Service.sendReviewNotification` → `learningrecord/review_notification_smtp.go:SMTPMailSender.Send`。単一のアドレスか検証してから送る。SMTPがSTARTTLSを広告すれば暗号化する。ユーザー名とパスワードの両方があれば認証する。MIMEで日本語の件名とプレーンテキストの本文を組み立て、SMTPのDATAが受け付けられたら成功を返す。
 
@@ -68,4 +68,4 @@ SMTPは1025、受信箱のWeb UIは8025を使う。[MailpitのDocker設定](http
 
 ## 未決
 
-[登録・確認と配信停止](review-notification-email.md)は実装済み。日次通知は本人の確認済みアドレスへ送る。復習停止・削除後の送信抑止は、復習終了と記録削除の機能（未実装）の後。退会時に送信記録まで削除するかは[仕様06](../specs/06-data-lifecycle.md#削除と失効)で未決。
+[登録・確認と配信停止](review-notification-email.md)は実装済み。日次通知は本人の確認済みアドレスへ送る。送信直前の件数の再確認と記録削除後の送信抑止は未実装。[終了・再開APIの追加前の挙動](../archive/review-before-review-end.md)は履歴に残す。退会時に送信記録まで削除するかは[仕様06](../specs/06-data-lifecycle.md#削除と失効)で未決。
