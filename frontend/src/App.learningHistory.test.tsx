@@ -462,6 +462,16 @@ it.each([
   await userEvent.setup().click(button)
 
   expect(await screen.findByRole("alert")).toHaveTextContent("復習の状態を変更できませんでした")
+  const section = within(screen.getByRole("region", { name: "復習 2回目" }))
+  expect(section.getByRole("heading", { name: "復習 2回目" })).toBeInTheDocument()
+  expect(section.getAllByRole("button").map((button) => button.textContent)).toEqual([
+    "できた",
+    "一部できた",
+    "もう一度",
+    "判定保留",
+    "再開用の依頼文をコピー",
+    "復習を終える",
+  ])
   expect(button).toBeEnabled()
 })
 
