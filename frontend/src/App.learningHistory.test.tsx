@@ -406,7 +406,9 @@ it.each([
     body: JSON.stringify({ ended }),
   }))
   const section = within(await screen.findByRole("region", { name: heading }))
-  if (!ended) {
+  if (ended) {
+    expect(section.getAllByRole("button").map((button) => button.textContent)).toEqual(["再開する"])
+  } else {
     for (const result of ["できた", "一部できた", "もう一度", "判定保留"]) {
       expect(section.getByRole("button", { name: result })).toBeEnabled()
     }
