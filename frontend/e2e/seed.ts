@@ -1,0 +1,117 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto"
+import { readFileSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { Client } from "pg"
+
+const e2eDir = dirname(fileURLToPath(import.meta.url))
+
+export const e2eLogin = "e2e-review-end"
+export const e2eDisplayName = "E2E学習者"
+export const e2eTheme = "E2Eの復習終了"
+export const e2ePrompt = "末尾に要素を足すと、元の配列はどうなるか"
+
+export type E2EState = {
+  token: string
+  recordId: string
+  theme: string
+  prompt: string
+  displayName: string
+}
+
+export function statePath(): string {
+  return join(e2eDir, ".state.json")
+}
+
+export function databaseURL(): string {
+  return process.env.DATABASE_URL ?? "postgres://clc:clc@localhost:5432/clc?sslmode=disable"
+}
+
+export function apiURL(): string {
+  return (process.env.E2E_API_URL ?? "http://localhost:8080").replace(/\/$/, "")
+}
+
+export function readState(): E2EState {
+  try {
+    return JSON.parse(readFileSync(statePath(), "utf8")) as E2EState
+  } catch {
+    throw new Error("E2Eのセッションファイルがありません。global setup のあとでテストが読む想定です。")
+  }
+}
+
+function sessionToken(): { token: string; hash: Buffer } {
+  // backend/internal/auth/token.go の NewSessionToken / HashToken と同じ。
+  // 32バイトを16進にし、その文字列の SHA-256 生バイトを sessions.token_hash に入れる。
+  const token = randomBytes(32).toString("hex")
+  return { token, hash: createHash("sha256").update(token).digest() }
+}
+
+export async function withDatabase<T>(run: (client: Client) => Promise<T>): Promise<T> {
+  const client = new Client({ connectionString: databaseURL() })
+  await client.connect()
+  try {
+    return await run(client)
+  } finally {
+    await client.end()
+  }
+}
+
+export async function deleteE2EUser(): Promise<void> {
+  await withDatabase(async (client) => {
+    await client.query("DELETE FROM users WHERE github_login = $1", [e2eLogin])
+  })
+}
+
+export async function seedE2EUser(): Promise<E2EState> {
+  const { token, hash } = sessionToken()
+  const questions = [
+    {
+      type: "explanation",
+      prompt: e2ePrompt,
+      answer: { text: "元の配列はそのまま", hint_used: false },
+      feedback: { understanding: "理解した", explanation: "追加は新しい配列を返す" },
+    },
+  ]
+
+  const state = await withDatabase(async (client) => {
+    await client.query("DELETE FROM users WHERE github_login = $1", [e2eLogin])
+    const user = await client.query<{ id: string }>(
+      `INSERT INTO users (github_user_id, github_login, display_name)
+       VALUES ((SELECT COALESCE(MAX(github_user_id), 0) + 1 FROM users), $1, $2)
+       RETURNING id`,
+      [e2eLogin, e2eDisplayName],
+    )
+    const userId = user.rows[0]?.id
+    if (!userId) {
+      throw new Error("E2Eユーザーを作成できませんでした")
+    }
+
+    await client.query(
+      `INSERT INTO sessions (user_id, token_hash, expires_at)
+       VALUES ($1, $2, now() + interval '2 hours')`,
+      [userId, hash],
+    )
+
+    const record = await client.query<{ id: string }>(
+      `INSERT INTO learning_records (user_id, request_id, theme, questions)
+       VALUES ($1, $2, $3, $4::jsonb)
+       RETURNING id`,
+      [userId, randomUUID(), e2eTheme, JSON.stringify(questions)],
+    )
+    const recordId = record.rows[0]?.id
+    if (!recordId) {
+      throw new Error("E2Eの学習記録を作成できませんでした")
+    }
+
+    return {
+      token,
+      recordId,
+      theme: e2eTheme,
+      prompt: e2ePrompt,
+      displayName: e2eDisplayName,
+    }
+  })
+
+  writeFileSync(statePath(), `${JSON.stringify(state, null, 2)}\n`)
+  return state
+}
