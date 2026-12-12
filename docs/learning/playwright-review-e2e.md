@@ -1,0 +1,70 @@
+# Playwrightで復習の終了・再開を確認する
+
+契約は[仕様04](../specs/04-review.md#画面停止再開)。画面の振る舞いそのものは[復習の終了・再開](review-end.md)。
+
+## 何のためか
+
+詳細画面の「復習を終える」と「再開する」を、PostgreSQL・Go・Viteの実スタックに対してブラウザで一度通す。試験の記録は4日前に保存したことにする。段階1の期限（72時間）は過ぎていて、段階2（336時間）より前なので、開いたときは「復習 1回目」と結果ボタンと依頼文コピーが出る。終了すると見出しが「終了」になり、結果ボタンとコピーは隠れて「再開する」だけになる。再読み込みしても残る。「再開する」を押すと、終了前と同じ見出しと `due_at` に戻る。
+
+サーバーに試験用のログイン口は足さない。GitHub OAuthの代わりに、テストが `users` と `sessions` と `learning_records` へ行を入れ、ブラウザには本番と同じ `session` Cookieを載せる。認証の判定は `backend/internal/auth/middleware.go` の `requireAuth` のまま。
+
+## 状態の流れ
+
+アプリの終了・再開の状態は[復習の終了・再開](review-end.md)と同じ。このテストの手順は次のとおり。
+
+```mermaid
+stateDiagram-v2
+    state "継続中（復習を終える）" as Active
+    state "終了（再開する）" as Ended
+    [*] --> Active: 期限前の記録を詳細で開く
+    Active --> Ended: 「復習を終える」
+    Ended --> Ended: 再読み込みしても終了のまま
+    Ended --> Active: 「再開する」
+    Active --> Active: 再読み込みしても継続中のまま
+```
+
+## 呼び出しの流れ
+
+手元では、先に PostgreSQL・MinIO・Goサーバーを起動する。Goは起動時にS3のバケットを確認するので、MinIOが要る。`frontend` で `npm run e2e` を実行すると、PlaywrightがViteを起動する。5173番は空いていること。
+
+```sh
+docker compose up -d postgres minio
+cd backend && go run ./cmd/server
+cd frontend && npm run e2e
+```
+
+`DATABASE_URL` の既定は `postgres://clc:clc@localhost:5432/clc?sslmode=disable`。APIの既定は `http://localhost:8080`、画面の既定は `http://localhost:5173`。サーバーの `CORS_ORIGIN` は画面のオリジンと揃える。動画は `frontend/test-results/`、HTMLレポートは `frontend/playwright-report/`。どちらもgitignoreする。ブラウザを表示して見るときは `npm run e2e:headed`、操作しながら見るときは `npm run e2e:ui`。
+
+1. `frontend/e2e/global-setup.ts:globalSetup` が `GET /health` を確認し、`frontend/e2e/seed.ts:seedE2EUser` でユーザー・セッション・学習記録を入れる。続けて `GET /auth/me` と詳細APIで、そのセッションが通ることを確認する。
+2. Playwrightが `npm run dev` でViteを起動する。`VITE_API_URL` はGo APIを指す。
+3. `frontend/e2e/review-end.spec.ts` がCookie `session` をAPIのホストへ載せ、`/learning-records/{id}` を開く。
+4. 画面は `frontend/src/learning/LearningRecordDetailSection.tsx:handleSetReviewEnded` から `frontend/src/api/learningRecords.ts:setReviewEnded` を呼び、`POST /web/learning-records/{id}/review-end` に `{"ended":true}` または `{"ended":false}` を送る。その先は[復習の終了・再開](review-end.md)と同じ。
+5. `frontend/e2e/global-teardown.ts:globalTeardown` が `frontend/e2e/seed.ts:deleteE2EUser` で、`github_login` が `e2e-review-end` のユーザー、または `github_user_id` が `-900000000108` のユーザーを消す。セッションと学習記録は `ON DELETE CASCADE` で消える。
+
+`npm test` は `src/**/*.test.ts` と `src/**/*.test.tsx` だけを実行する。`e2e/*.spec.ts` はVitestに渡さない。
+
+## 関数ごとの表
+
+| 関数 | 目的 | 入力 | 出力 | 更新するもの |
+|---|---|---|---|---|
+| `globalSetup` | APIが生きていることを確認してから試験データを入れる | `DATABASE_URL`、`E2E_API_URL` | `e2e/.state.json` | `users`、`sessions`、`learning_records` |
+| `seedE2EUser` | 本番と同じSHA-256でセッションを作り、期限到来の記録を入れる | DB接続 | Cookieに使うトークン、記録ID | 上の3表。`github_user_id` は `-900000000108`。`created_at` は4日前 |
+| `deleteE2EUser` | 試験ユーザーだけを消す | ログイン名、またはその `github_user_id` | なし | `users`。セッションと学習記録はCASCADE |
+| `globalTeardown` | 試験データと状態ファイルを消す | なし | なし | `deleteE2EUser` と `e2e/.state.json` |
+
+## なぜそうしたか
+
+- このE2Eは、人が画面を手で確認する代わりに Playwright を自動実行し、保存した動画を見て確認する仕組み。その専用の準備なので、Go側に試験用の入口は増やさず `frontend/e2e/seed.ts` のSQLに閉じる。
+- `users`・`sessions`・`learning_records` のマイグレーションを変えるときは、同じ作業（PR）で `frontend/e2e/seed.ts` も直す。
+- 試験用のログインAPIは足さない。通るセッションは、OAuthコールバックが書くのと同じ `sessions` 行だけ。ハッシュは `backend/internal/auth/token.go` の `HashToken` と同じく、Cookie値のSHA-256。
+- SQLは `frontend/e2e/seed.ts` の `seedE2EUser` に置く。Playwrightの準備はNodeで、セッションファイルもそこから書く。Goの別コマンドにすると `HashToken` は共有できるが、起動とトークンの受け渡しが増える。サーバーのコードは変えない。表が変わったら、この関数とこのノートの関数表を直す。対象は `users`（000002）、`sessions`（000002）、`learning_records`（000004）。期限は保存日時から計算するので、`created_at` だけ4日前にする。
+- `github_user_id` は `-900000000108` に固定する。GitHubのユーザーIDは正の整数なので、負の値は実在のアカウントとぶつからない。`MAX+1` は、あとからログインした本物のIDと重なりうる。
+- Cookie名は `session`、`HttpOnly`、`SameSite=Lax`。画面の `fetch` は `credentials: "include"` なので、ブラウザがAPIへ送る。
+- 消すのはそのログイン名か、その `github_user_id` の行だけ。ほかのユーザーの学習記録には触らない。
+- PlaywrightはViteだけ起動する。PostgreSQL・MinIO・Goは普段の開発と同じ起動のままにする。
+- 動画は `video: "on"` で成功時も残す。失敗したときだけだと、通った操作を後から見られない。
+- CIのワークフローには入れない。ブラウザと実DBのジョブは次のPRで足す。
+
+## 未決
+
+CIへの組み込みは未接続。履歴一覧の「終了」表示は、このE2Eには含めていない。

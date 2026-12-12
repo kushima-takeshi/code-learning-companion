@@ -10,6 +10,13 @@ backend/tmp/
 frontend/node_modules/
 frontend/dist/
 
+# Playwright
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/playwright/.cache/
+frontend/e2e/.state.json
+
 # OS / editor
 .DS_Store
 .idea/
