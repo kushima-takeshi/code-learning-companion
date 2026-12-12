@@ -1,5 +1,7 @@
 // 試験データのSQLはここに置く。Playwrightの準備はNodeで、セッションファイルもここから書く。
-// Goの別コマンドにはしない。サーバーに試験用の入口は足さない。表が変わったらこのファイルを直す。
+// このE2Eは、人が画面を手で確認する代わりに Playwright を自動実行し、保存した動画を見て確認する仕組み。
+// ここのSQLはその専用の準備なので、Goの別コマンドにはせず、HashToken やリポジトリ層に試験用の入口は増やさない。frontend のSQLに閉じる。
+// users / sessions / learning_records のマイグレーションを変えるときは、同じ作業（PR）でこのファイルも直す。
 import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"

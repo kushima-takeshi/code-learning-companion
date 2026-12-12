@@ -54,6 +54,8 @@ cd frontend && npm run e2e
 
 ## なぜそうしたか
 
+- このE2Eは、人が画面を手で確認する代わりに Playwright を自動実行し、保存した動画を見て確認する仕組み。その専用の準備なので、Go側に試験用の入口は増やさず `frontend/e2e/seed.ts` のSQLに閉じる。
+- `users`・`sessions`・`learning_records` のマイグレーションを変えるときは、同じ作業（PR）で `frontend/e2e/seed.ts` も直す。
 - 試験用のログインAPIは足さない。通るセッションは、OAuthコールバックが書くのと同じ `sessions` 行だけ。ハッシュは `backend/internal/auth/token.go` の `HashToken` と同じく、Cookie値のSHA-256。
 - SQLは `frontend/e2e/seed.ts` の `seedE2EUser` に置く。Playwrightの準備はNodeで、セッションファイルもそこから書く。Goの別コマンドにすると `HashToken` は共有できるが、起動とトークンの受け渡しが増える。サーバーのコードは変えない。表が変わったら、この関数とこのノートの関数表を直す。対象は `users`（000002）、`sessions`（000002）、`learning_records`（000004）。期限は保存日時から計算するので、`created_at` だけ4日前にする。
 - `github_user_id` は `-900000000108` に固定する。GitHubのユーザーIDは正の整数なので、負の値は実在のアカウントとぶつからない。`MAX+1` は、あとからログインした本物のIDと重なりうる。
