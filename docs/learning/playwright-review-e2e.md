@@ -4,7 +4,7 @@
 
 ## 何のためか
 
-詳細画面の「復習を終える」と「再開する」を、PostgreSQL・Go・Viteの実スタックに対してブラウザで一度通す。たとえば期限前の学習記録を開くと「復習を終える」が出る。押すと見出しが「終了」になり、再読み込みしても残る。「再開する」を押すと「復習 1回目（期限 ◯月◯日）」に戻る。
+詳細画面の「復習を終える」と「再開する」を、PostgreSQL・Go・Viteの実スタックに対してブラウザで一度通す。試験の記録は4日前に保存したことにする。段階1の期限（72時間）は過ぎていて、段階2（336時間）より前なので、開いたときは「復習 1回目」と結果ボタンと依頼文コピーが出る。終了すると見出しが「終了」になり、結果ボタンとコピーは隠れて「再開する」だけになる。再読み込みしても残る。「再開する」を押すと、終了前と同じ見出しと `due_at` に戻る。
 
 サーバーに試験用のログイン口は足さない。GitHub OAuthの代わりに、テストが `users` と `sessions` と `learning_records` へ行を入れ、ブラウザには本番と同じ `session` Cookieを載せる。認証の判定は `backend/internal/auth/middleware.go` の `requireAuth` のまま。
 
@@ -39,7 +39,7 @@ cd frontend && npm run e2e
 2. Playwrightが `npm run dev` でViteを起動する。`VITE_API_URL` はGo APIを指す。
 3. `frontend/e2e/review-end.spec.ts` がCookie `session` をAPIのホストへ載せ、`/learning-records/{id}` を開く。
 4. 画面は `frontend/src/learning/LearningRecordDetailSection.tsx:handleSetReviewEnded` から `frontend/src/api/learningRecords.ts:setReviewEnded` を呼び、`POST /web/learning-records/{id}/review-end` に `{"ended":true}` または `{"ended":false}` を送る。その先は[復習の終了・再開](review-end.md)と同じ。
-5. `frontend/e2e/global-teardown.ts:globalTeardown` が `frontend/e2e/seed.ts:deleteE2EUser` で、`github_login` が `e2e-review-end` のユーザーだけを消す。セッションと学習記録は `ON DELETE CASCADE` で消える。
+5. `frontend/e2e/global-teardown.ts:globalTeardown` が `frontend/e2e/seed.ts:deleteE2EUser` で、`github_login` が `e2e-review-end` のユーザー、または `github_user_id` が `-900000000108` のユーザーを消す。セッションと学習記録は `ON DELETE CASCADE` で消える。
 
 `npm test` は `src/**/*.test.ts` と `src/**/*.test.tsx` だけを実行する。`e2e/*.spec.ts` はVitestに渡さない。
 
@@ -48,15 +48,17 @@ cd frontend && npm run e2e
 | 関数 | 目的 | 入力 | 出力 | 更新するもの |
 |---|---|---|---|---|
 | `globalSetup` | APIが生きていることを確認してから試験データを入れる | `DATABASE_URL`、`E2E_API_URL` | `e2e/.state.json` | `users`、`sessions`、`learning_records` |
-| `seedE2EUser` | 本番と同じSHA-256でセッションを作る | DB接続 | Cookieに使うトークン、記録ID | 上の3表。同じログインの前回行は先に消す |
-| `deleteE2EUser` | 試験ユーザーだけを消す | `github_login` が `e2e-review-end` | なし | `users`。セッションと学習記録はCASCADE |
+| `seedE2EUser` | 本番と同じSHA-256でセッションを作り、期限到来の記録を入れる | DB接続 | Cookieに使うトークン、記録ID | 上の3表。`github_user_id` は `-900000000108`。`created_at` は4日前 |
+| `deleteE2EUser` | 試験ユーザーだけを消す | ログイン名、またはその `github_user_id` | なし | `users`。セッションと学習記録はCASCADE |
 | `globalTeardown` | 試験データと状態ファイルを消す | なし | なし | `deleteE2EUser` と `e2e/.state.json` |
 
 ## なぜそうしたか
 
 - 試験用のログインAPIは足さない。通るセッションは、OAuthコールバックが書くのと同じ `sessions` 行だけ。ハッシュは `backend/internal/auth/token.go` の `HashToken` と同じく、Cookie値のSHA-256。
+- SQLは `frontend/e2e/seed.ts` の `seedE2EUser` に置く。Playwrightの準備はNodeで、セッションファイルもそこから書く。Goの別コマンドにすると `HashToken` は共有できるが、起動とトークンの受け渡しが増える。サーバーのコードは変えない。表が変わったら、この関数とこのノートの関数表を直す。対象は `users`（000002）、`sessions`（000002）、`learning_records`（000004）。期限は保存日時から計算するので、`created_at` だけ4日前にする。
+- `github_user_id` は `-900000000108` に固定する。GitHubのユーザーIDは正の整数なので、負の値は実在のアカウントとぶつからない。`MAX+1` は、あとからログインした本物のIDと重なりうる。
 - Cookie名は `session`、`HttpOnly`、`SameSite=Lax`。画面の `fetch` は `credentials: "include"` なので、ブラウザがAPIへ送る。
-- 消すのは `github_login` が `e2e-review-end` の行だけ。ほかのユーザーの学習記録には触らない。
+- 消すのはそのログイン名か、その `github_user_id` の行だけ。ほかのユーザーの学習記録には触らない。
 - PlaywrightはViteだけ起動する。PostgreSQL・MinIO・Goは普段の開発と同じ起動のままにする。
 - 動画は `video: "on"` で成功時も残す。失敗したときだけだと、通った操作を後から見られない。
 - CIのワークフローには入れない。ブラウザと実DBのジョブは次のPRで足す。

@@ -270,7 +270,7 @@ hash := sha256.Sum256([]byte(secret))
 
 ## E2Eのセッション
 
-Playwrightがブラウザに載せるWebセッション。GitHubログインは使わず、テストが `sessions` へ本番と同じSHA-256のハッシュを入れる。サーバーの認証処理は変えない。
+Playwrightがブラウザに載せるWebセッション。GitHubログインは使わず、テストが `sessions` へ本番と同じSHA-256のハッシュを入れる。`github_user_id` は負の固定値 `-900000000108`。サーバーの認証処理は変えない。
 
 ```sql
 INSERT INTO sessions (user_id, token_hash, expires_at)

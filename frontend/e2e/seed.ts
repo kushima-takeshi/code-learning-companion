@@ -1,3 +1,5 @@
+// 試験データのSQLはここに置く。Playwrightの準備はNodeで、セッションファイルもここから書く。
+// Goの別コマンドにはしない。サーバーに試験用の入口は足さない。表が変わったらこのファイルを直す。
 import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -10,6 +12,9 @@ export const e2eLogin = "e2e-review-end"
 export const e2eDisplayName = "E2E学習者"
 export const e2eTheme = "E2Eの復習終了"
 export const e2ePrompt = "末尾に要素を足すと、元の配列はどうなるか"
+
+// GitHubのユーザーIDは正の整数。負の固定値にして、実在のアカウントとぶつからないようにする。
+const e2eGitHubUserID = -900000000108
 
 export type E2EState = {
   token: string
@@ -58,7 +63,10 @@ export async function withDatabase<T>(run: (client: Client) => Promise<T>): Prom
 
 export async function deleteE2EUser(): Promise<void> {
   await withDatabase(async (client) => {
-    await client.query("DELETE FROM users WHERE github_login = $1", [e2eLogin])
+    await client.query(
+      "DELETE FROM users WHERE github_login = $1 OR github_user_id = $2",
+      [e2eLogin, e2eGitHubUserID],
+    )
   })
 }
 
@@ -74,12 +82,15 @@ export async function seedE2EUser(): Promise<E2EState> {
   ]
 
   const state = await withDatabase(async (client) => {
-    await client.query("DELETE FROM users WHERE github_login = $1", [e2eLogin])
+    await client.query(
+      "DELETE FROM users WHERE github_login = $1 OR github_user_id = $2",
+      [e2eLogin, e2eGitHubUserID],
+    )
     const user = await client.query<{ id: string }>(
       `INSERT INTO users (github_user_id, github_login, display_name)
-       VALUES ((SELECT COALESCE(MAX(github_user_id), 0) + 1 FROM users), $1, $2)
+       VALUES ($1, $2, $3)
        RETURNING id`,
-      [e2eLogin, e2eDisplayName],
+      [e2eGitHubUserID, e2eLogin, e2eDisplayName],
     )
     const userId = user.rows[0]?.id
     if (!userId) {
@@ -92,9 +103,10 @@ export async function seedE2EUser(): Promise<E2EState> {
       [userId, hash],
     )
 
+    // 4日前は段階1の期限（72時間）を過ぎ、段階2（336時間）より前。期限到来のまま終了・再開する。
     const record = await client.query<{ id: string }>(
-      `INSERT INTO learning_records (user_id, request_id, theme, questions)
-       VALUES ($1, $2, $3, $4::jsonb)
+      `INSERT INTO learning_records (user_id, request_id, theme, questions, created_at)
+       VALUES ($1, $2, $3, $4::jsonb, now() - interval '4 days')
        RETURNING id`,
       [userId, randomUUID(), e2eTheme, JSON.stringify(questions)],
     )
