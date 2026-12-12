@@ -267,3 +267,14 @@ hash := sha256.Sum256([]byte(secret))
 ```
 
 場所: `backend/internal/connectiontoken/service.go` の `issueToken`。画面に出すのは `frontend/src/connection/ConnectionSection.tsx` の `ConnectionSection`。説明は [接続画面](connection-screen.md)。
+
+## E2Eのセッション
+
+Playwrightがブラウザに載せるWebセッション。GitHubログインは使わず、テストが `sessions` へ本番と同じSHA-256のハッシュを入れる。サーバーの認証処理は変えない。
+
+```sql
+INSERT INTO sessions (user_id, token_hash, expires_at)
+VALUES ($1, $2, now() + interval '2 hours');
+```
+
+場所: `frontend/e2e/seed.ts` の `seedE2EUser`。Cookieの確認は `backend/internal/auth/middleware.go` の `requireAuth`。ハッシュは `backend/internal/auth/token.go` の `HashToken`。説明は [PlaywrightのE2E](playwright-review-e2e.md)。

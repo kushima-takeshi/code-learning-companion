@@ -25,6 +25,7 @@
 | [再開用の依頼文をコピーする](review-resume-copy.md) | 期限が来た記録の復習を別チャットで始める |
 | [復習結果の保存](web-review-results.md) | 本人の記録に次の段階の結果を保存する |
 | [復習の終了・再開](review-end.md) | 詳細で復習を終える・再開する。学習履歴に終了を表示する |
+| [PlaywrightのE2E](playwright-review-e2e.md) | 詳細の終了・再開を、実スタックのブラウザで一度通す |
 | [復習のメール通知](review-notification-log.md) | 期限到来件数とリンクを本人の確認済みアドレスへSMTPで送り、成功した日をユーザーごとに記録する |
 | [復習通知メールの登録・確認と配信停止](review-notification-email.md) | 24時間有効のリンクで宛先を確認し、日次メールの停止・再開を保存する |
 | [復習通知メールの設定画面](notification-email-settings.md) | ホームで宛先を登録・再送し、確認結果を表示して日次配信を切り替える |
