@@ -50,4 +50,4 @@ stateDiagram-v2
 
 ## 未決
 
-詳細画面の終了・再開は [PlaywrightのE2E](playwright-review-e2e.md) で、手元の PostgreSQL・Go・Vite に対して確認できる。CIへの組み込みと、履歴一覧の「終了」表示のブラウザ確認は未実施。通知を送る直前の件数の再確認と、記録削除後の送信抑止は未実装。
+詳細画面の終了・再開は [PlaywrightのE2E](playwright-review-e2e.md) で、手元の PostgreSQL・Go・Vite に対して確認できる。CIへの組み込みと、履歴一覧の「終了」表示のブラウザ確認は未実施。通知を送る直前の件数の再確認は未実装（将来案）。削除した学習記録は候補選択から外れる。流れは [学習記録の削除](learning-record-delete.md)。

@@ -68,4 +68,4 @@ SMTPは1025、受信箱のWeb UIは8025を使う。[MailpitのDocker設定](http
 
 ## 未決
 
-[登録・確認と配信停止](review-notification-email.md)は実装済み。日次通知は本人の確認済みアドレスへ送る。送信直前の件数の再確認と記録削除後の送信抑止は未実装。[終了・再開APIの追加前の挙動](../archive/review-before-review-end.md)は履歴に残す。退会時に送信記録まで削除するかは[仕様06](../specs/06-data-lifecycle.md#削除と失効)で未決。
+[登録・確認と配信停止](review-notification-email.md)は実装済み。日次通知は本人の確認済みアドレスへ送る。送信直前の件数の再確認は未実装（将来案）。削除した学習記録は候補選択から外れる。流れは [学習記録の削除](learning-record-delete.md)。[終了・再開APIの追加前の挙動](../archive/review-before-review-end.md)は履歴に残す。退会時に送信記録まで削除するかは[仕様06](../specs/06-data-lifecycle.md#削除と失効)で未決。
