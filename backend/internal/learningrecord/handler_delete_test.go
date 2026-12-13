@@ -3,10 +3,10 @@ package learningrecord
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -217,28 +217,37 @@ func TestDeleteLearningRecordDatabaseError(t *testing.T) {
 }
 
 func TestDeleteSerializesWithReviewSaveAndEnd(t *testing.T) {
-	db := newIntegrationDB(t, reviewMigration)
+	db, handler, _ := newListHTTP(t, reviewMigration)
 	owner := listUser(t, db, 1)
-	service := New(db)
+	now := time.Now()
+	cookie := learningSession(t, db, owner, now.Add(time.Hour))
 	for _, tc := range []struct {
-		name string
-		call func(context.Context, string) error
+		name       string
+		reviewBody string
 	}{
-		{"save", func(ctx context.Context, id string) error {
-			_, err := service.saveReview(ctx, owner, id, "できた", 1)
-			return err
-		}},
-		{"end", func(ctx context.Context, id string) error {
-			_, err := service.setReviewEnded(ctx, owner, id, true)
-			return err
-		}},
+		{"save", `{"result":"できた","stage":2}`},
+		{"end", `{"ended":true}`},
+		{"resume", `{"ended":false}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			id := uuid.NewString()
-			insertReviewRecord(t, db, id, owner, time.Now())
+			insertReviewRecord(t, db, id, owner, now.Add(-400*time.Hour))
+			if res := postReview(t.Context(), handler, id, `{"result":"できた","stage":1}`, reviewEndOrigin, cookie); res.Code != http.StatusCreated {
+				t.Fatalf("seed review: %d %s", res.Code, res.Body)
+			}
+			if tc.name == "resume" {
+				if res := postReviewEnd(handler, id, `{"ended":true}`, reviewEndOrigin, cookie); res.Code != http.StatusOK {
+					t.Fatalf("seed review end: %d %s", res.Code, res.Body)
+				}
+			}
+
+			var requests sync.WaitGroup
+			defer requests.Wait()
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			// Same FOR UPDATE and DELETE as deleteLearningRecord, held until commit.
+			requestHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				handler.ServeHTTP(w, r.WithContext(ctx))
+			})
 			tx, err := db.BeginTx(ctx, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -252,38 +261,74 @@ func TestDeleteSerializesWithReviewSaveAndEnd(t *testing.T) {
 			`, id, owner).Scan(&blockerPID); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := tx.ExecContext(ctx, `
-				DELETE FROM learning_records WHERE id = $1 AND user_id = $2
-			`, id, owner); err != nil {
-				t.Fatal(err)
+
+			deleteResponse := make(chan *httptest.ResponseRecorder, 1)
+			requests.Go(func() {
+				deleteResponse <- postDelete(requestHandler, id, reviewEndOrigin, "", cookie)
+			})
+			deletePID, query := waitUntilHTTPBlocked(t, ctx, db, blockerPID, "delete", deleteResponse)
+			query = strings.ToUpper(strings.TrimSpace(query))
+			if !strings.HasPrefix(query, "SELECT ") || !strings.Contains(query, "FOR UPDATE") {
+				t.Fatalf("delete must wait on SELECT FOR UPDATE before deleting, got %q", query)
 			}
 
-			result := make(chan error, 1)
-			go func() {
-				result <- tc.call(ctx, id)
-			}()
-			waitUntilBlocked(t, ctx, db, blockerPID, result)
-			select {
-			case err := <-result:
-				t.Fatalf("call returned while delete held the lock: %v", err)
-			case <-time.After(20 * time.Millisecond):
-			}
+			reviewResponse := make(chan *httptest.ResponseRecorder, 1)
+			requests.Go(func() {
+				if tc.name == "save" {
+					reviewResponse <- postReview(ctx, requestHandler, id, tc.reviewBody, reviewEndOrigin, cookie)
+					return
+				}
+				reviewResponse <- postReviewEnd(requestHandler, id, tc.reviewBody, reviewEndOrigin, cookie)
+			})
+			// The review must wait behind the delete before we release the initial lock.
+			waitUntilHTTPBlocked(t, ctx, db, deletePID, tc.name, reviewResponse)
 			if err := tx.Commit(); err != nil {
 				t.Fatal(err)
 			}
 			select {
-			case err := <-result:
-				if !errors.Is(err, sql.ErrNoRows) {
-					t.Fatalf("error = %v, want sql.ErrNoRows", err)
-				}
+			case res := <-deleteResponse:
+				checkNoContent(t, res)
 			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+				t.Fatalf("waiting for delete response: %v", ctx.Err())
+			}
+			select {
+			case res := <-reviewResponse:
+				checkListError(t, res, http.StatusNotFound, "record_not_found")
+			case <-ctx.Done():
+				t.Fatalf("waiting for %s response: %v", tc.name, ctx.Err())
 			}
 			if countLearningRows(t, db, "learning_records", id) != 0 ||
 				countLearningRows(t, db, "learning_record_reviews", id) != 0 {
 				t.Fatal("row remained after the serialized delete")
 			}
 		})
+	}
+}
+
+func waitUntilHTTPBlocked(t *testing.T, ctx context.Context, db *sql.DB, blockerPID int, operation string, response <-chan *httptest.ResponseRecorder) (int, string) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var pid int
+		var query string
+		err := db.QueryRowContext(ctx, `
+			SELECT pid, query FROM pg_stat_activity
+			WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))
+		`, blockerPID).Scan(&pid, &query)
+		if err == nil {
+			return pid, query
+		}
+		if err != sql.ErrNoRows {
+			t.Fatalf("checking whether %s is blocked by PID %d: %v", operation, blockerPID, err)
+		}
+		select {
+		case res := <-response:
+			t.Fatalf("%s returned before waiting on PID %d: %d %s", operation, blockerPID, res.Code, res.Body)
+		case <-ctx.Done():
+			t.Fatalf("waiting for %s to block on PID %d: %v", operation, blockerPID, ctx.Err())
+		case <-ticker.C:
+		}
 	}
 }
 
