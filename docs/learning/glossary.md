@@ -139,7 +139,7 @@ row := tx.QueryRowContext(ctx, query, userID, oldID)
 token, err := scanToken(row)
 ```
 
-場所: `backend/internal/connectiontoken/reconnect.go` の `lockTarget`。同じロックは `lockReconnect` と `activeReplacement`。開始は [再接続の開始](reconnect-start.md)。
+場所: `backend/internal/connectiontoken/reconnect.go` の `lockTarget`。同じロックは `lockReconnect` と `activeReplacement`。開始は [再接続の開始](reconnect-start.md)。学習記録の削除も、本人の行をこのロックで取ってから消す。場所は `backend/internal/learningrecord/delete.go` の `deleteLearningRecord`。流れは [学習記録の削除](learning-record-delete.md)。
 
 ## COALESCE / LEAST
 
