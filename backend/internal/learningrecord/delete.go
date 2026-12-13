@@ -11,6 +11,7 @@ import (
 // The row lock is the same one saveReview and setReviewEnded take.
 // A missing row, including another owner's row, is sql.ErrNoRows.
 func (s *Service) deleteLearningRecord(ctx context.Context, userID, recordID string) error {
+	// Match setReviewEnded's Read Committed isolation. The shared row lock serializes writes.
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return fmt.Errorf("begin learning record delete: %w", err)
@@ -36,6 +37,7 @@ func (s *Service) deleteLearningRecord(ctx context.Context, userID, recordID str
 	if err != nil {
 		return fmt.Errorf("count deleted learning records: %w", err)
 	}
+	// The locked row should still exist. Report no matching row defensively if the count differs.
 	if deleted != 1 {
 		return sql.ErrNoRows
 	}
