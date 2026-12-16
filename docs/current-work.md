@@ -1,6 +1,6 @@
 # 現在の作業
 
-更新日: 2026-12-12
+更新日: 2026-12-15
 現行計画: [第二案](implementation-plan-v2.md)
 現在地: main に再開用の依頼文コピー（[PR #89](https://github.com/kushima-takeshi/code-learning-companion/pull/89)）、例文の修正（[PR #93](https://github.com/kushima-takeshi/code-learning-companion/pull/93)）、通知ログ（[PR #94](https://github.com/kushima-takeshi/code-learning-companion/pull/94)）、詳細の復習状態（[PR #95](https://github.com/kushima-takeshi/code-learning-companion/pull/95)、[Issue #88](https://github.com/kushima-takeshi/code-learning-companion/issues/88)）、SMTP本送信（[PR #96](https://github.com/kushima-takeshi/code-learning-companion/pull/96)）、通知メールの登録・確認API（[PR #97](https://github.com/kushima-takeshi/code-learning-companion/pull/97)）、ホームの[登録・確認画面](learning/notification-email-settings.md)（[PR #98](https://github.com/kushima-takeshi/code-learning-companion/pull/98)）、配信停止・再開（[PR #99](https://github.com/kushima-takeshi/code-learning-companion/pull/99)）が入った。③の一部として、日次通知を各ユーザーの確認済みアドレスへ送る切り替え（[PR #101](https://github.com/kushima-takeshi/code-learning-companion/pull/101)）をmainに取り込んだ（実DBで確認）。2026-12-09 16:55〜16:56 JST、Grok Botが自分のコンピューターで、実GoサーバーとMailpit（main `de914fb`）により実メール通知を確認した。確認済みユーザーの確認済みアドレスに「2件」のメールが1通届き、確認待ちだけ・停止中のユーザーには届かなかった。同じJST日に再起動しても再送されず、停止を再開すると送られた。代わりに使ったもの: 偽のS3（起動時のバケット確認用）、GitHub OAuthの代わりにDBへ入れたセッション、DBへ入れた連携トークン、期限到来にするための `learning_records.created_at` の4日前への移動。未確認: ブラウザの画面、本物のGitHubログイン、08:00 JSTより前の判定。08:00 JST固定。復習終了中の記録は日次通知の候補から外す。送信直前の件数の再確認は、2026-12-11の合意で将来案（[future-ideas.md](../future-ideas.md#日次通知の送信直前に件数を再確認する)）へ移した。記録削除後の送信抑止は未実装。退会時に送信記録まで削除するかは仕様06で未決。ブロック4の詳細画面（PR #80）はユーザーによる実サーバー確認が残る。
 
@@ -10,6 +10,10 @@
 ## PRレビュー・コード解説の進め方（2026-11-18）
 
 本文と、2026-11のほかの日付付き節、完了した次の一手1〜4は [2026-11の記録](archive/current-work-2026-11.md) の末尾へ移した。
+
+## PRを開く前の自己確認（2026-12-15）
+
+仕様レビューbotの行コメント（PR #96〜#99）は [review-findings.md](review-findings.md) に型ごとに残した。PRを開く前の確認はそこ。製品の次の一手は変えていない。
 
 ## 全体ロードマップと現在地
 
