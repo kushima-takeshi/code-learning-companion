@@ -691,6 +691,25 @@ it("詳細の削除ボタンから確認欄を出し、キャンセルで通常�
   expect(screen.getByRole("heading", { name: detailRecord.theme })).toBeInTheDocument()
 })
 
+const reviewActionNames = ["できた", "一部できた", "もう一度", "判定保留", "再開用の依頼文をコピー", "復習を終える"]
+
+it("確認欄を出しているあいだは復習操作を止め、キャンセルでまた押せる", async () => {
+  renderDeleteDetail()
+  for (const name of reviewActionNames) {
+    expect(await screen.findByRole("button", { name })).toBeEnabled()
+  }
+
+  const user = await openDeleteConfirm()
+  for (const name of reviewActionNames) {
+    expect(screen.getByRole("button", { name })).toBeDisabled()
+  }
+
+  await user.click(screen.getByRole("button", { name: "キャンセル" }))
+  for (const name of reviewActionNames) {
+    expect(screen.getByRole("button", { name })).toBeEnabled()
+  }
+})
+
 it("削除に成功すると一覧へ戻り、完了通知を出して一覧と期限一覧を再取得する", async () => {
   let deleted = false
   const list = vi.fn(() => Response.json({
