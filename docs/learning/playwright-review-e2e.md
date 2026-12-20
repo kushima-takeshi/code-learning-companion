@@ -1,10 +1,10 @@
-# Playwrightで復習の終了・再開を確認する
+# Playwrightで復習の終了・再開と学習記録の削除を確認する
 
-契約は[仕様04](../specs/04-review.md#画面停止再開)。画面の振る舞いそのものは[復習の終了・再開](review-end.md)。
+契約は[仕様04](../specs/04-review.md#画面停止再開)と[仕様06](../specs/06-data-lifecycle.md#学習記録の削除画面2026-12-20)。画面の振る舞いそのものは[復習の終了・再開](review-end.md)と[学習記録の削除](learning-record-delete.md)。
 
 ## 何のためか
 
-詳細画面の「復習を終える」と「再開する」を、PostgreSQL・Go・Viteの実スタックに対してブラウザで一度通す。試験の記録は4日前に保存したことにする。段階1の期限（72時間）は過ぎていて、段階2（336時間）より前なので、開いたときは「復習 1回目」と結果ボタンと依頼文コピーが出る。終了すると見出しが「終了」になり、結果ボタンとコピーは隠れて「再開する」だけになる。再読み込みしても残る。「再開する」を押すと、終了前と同じ見出しと `due_at` に戻る。
+詳細画面の「復習を終える」と「再開する」、および学習記録の削除を、PostgreSQL・Go・Viteの実スタックに対してブラウザで一度通す。終了・再開の記録は4日前に保存したことにする。段階1の期限（72時間）は過ぎていて、段階2（336時間）より前なので、開いたときは「復習 1回目」と結果ボタンと依頼文コピーが出る。終了すると見出しが「終了」になり、結果ボタンとコピーは隠れて「再開する」だけになる。再読み込みしても残る。「再開する」を押すと、終了前と同じ見出しと `due_at` に戻る。削除用の記録は別件で、終了・再開のデータを消さない。削除では確認欄にテーマと保存日時が出て、キャンセルで戻り、もう一度削除すると一覧へ戻って完了通知が出て、消した記録の詳細は「学習記録が見つかりませんでした」になる。
 
 サーバーに試験用のログイン口は足さない。GitHub OAuthの代わりに、テストが `users` と `sessions` と `learning_records` へ行を入れ、ブラウザには本番と同じ `session` Cookieを載せる。認証の判定は `backend/internal/auth/middleware.go` の `requireAuth` のまま。
 
@@ -37,8 +37,8 @@ cd frontend && npm run e2e
 
 1. `frontend/e2e/global-setup.ts:globalSetup` が `GET /health` を確認し、`frontend/e2e/seed.ts:seedE2EUser` でユーザー・セッション・学習記録を入れる。続けて `GET /auth/me` と詳細APIで、そのセッションが通ることを確認する。
 2. Playwrightが `npm run dev` でViteを起動する。`VITE_API_URL` はGo APIを指す。
-3. `frontend/e2e/review-end.spec.ts` がCookie `session` をAPIのホストへ載せ、`/learning-records/{id}` を開く。
-4. 画面は `frontend/src/learning/LearningRecordDetailSection.tsx:handleSetReviewEnded` から `frontend/src/api/learningRecords.ts:setReviewEnded` を呼び、`POST /web/learning-records/{id}/review-end` に `{"ended":true}` または `{"ended":false}` を送る。その先は[復習の終了・再開](review-end.md)と同じ。
+3. `frontend/e2e/review-end.spec.ts` と `frontend/e2e/learning-record-delete.spec.ts` がCookie `session` をAPIのホストへ載せ、それぞれの `/learning-records/{id}` を開く。
+4. 終了・再開の画面は `frontend/src/learning/LearningRecordDetailSection.tsx:handleSetReviewEnded` から `frontend/src/api/learningRecords.ts:setReviewEnded` を呼び、`POST /web/learning-records/{id}/review-end` に `{"ended":true}` または `{"ended":false}` を送る。その先は[復習の終了・再開](review-end.md)と同じ。削除の画面は `handleDelete` から `deleteLearningRecord` を呼び、`POST /web/learning-records/{id}/delete` を送る。その先は[学習記録の削除](learning-record-delete.md)と同じ。
 5. `frontend/e2e/global-teardown.ts:globalTeardown` が `frontend/e2e/seed.ts:deleteE2EUser` で、`github_login` が `e2e-review-end` のユーザー、または `github_user_id` が `-900000000108` のユーザーを消す。セッションと学習記録は `ON DELETE CASCADE` で消える。
 
 `npm test` は `src/**/*.test.ts` と `src/**/*.test.tsx` だけを実行する。`e2e/*.spec.ts` はVitestに渡さない。
@@ -48,7 +48,7 @@ cd frontend && npm run e2e
 | 関数 | 目的 | 入力 | 出力 | 更新するもの |
 |---|---|---|---|---|
 | `globalSetup` | APIが生きていることを確認してから試験データを入れる | `DATABASE_URL`、`E2E_API_URL` | `e2e/.state.json` | `users`、`sessions`、`learning_records` |
-| `seedE2EUser` | 本番と同じSHA-256でセッションを作り、期限到来の記録を入れる | DB接続 | Cookieに使うトークン、記録ID | 上の3表。`github_user_id` は `-900000000108`。`created_at` は4日前 |
+| `seedE2EUser` | 本番と同じSHA-256でセッションを作り、期限到来の記録と削除用の記録を入れる | DB接続 | Cookieに使うトークン、記録ID | 上の3表。`github_user_id` は `-900000000108`。終了・再開の `created_at` は4日前。削除用は1日前 |
 | `deleteE2EUser` | 試験ユーザーだけを消す | ログイン名、またはその `github_user_id` | なし | `users`。セッションと学習記録はCASCADE |
 | `globalTeardown` | 試験データと状態ファイルを消す | なし | なし | `deleteE2EUser` と `e2e/.state.json` |
 
