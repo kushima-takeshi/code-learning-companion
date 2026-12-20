@@ -125,3 +125,19 @@ export async function setReviewEnded(
   if (response.status === 404) return "not-found"
   throw new Error(`failed to change review end state: ${response.status}`)
 }
+
+export async function deleteLearningRecord(
+  encodedRecordId: string,
+  signal: AbortSignal,
+): Promise<"deleted" | "unauthorized" | "not-found"> {
+  const response = await fetch(`${apiBaseURL()}/web/learning-records/${encodedRecordId}/delete`, {
+    method: "POST",
+    credentials: "include",
+    signal,
+  })
+
+  if (response.status === 204) return "deleted"
+  if (response.status === 401) return "unauthorized"
+  if (response.status === 404) return "not-found"
+  throw new Error(`failed to delete learning record: ${response.status}`)
+}
