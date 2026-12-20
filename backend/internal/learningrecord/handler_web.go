@@ -34,6 +34,7 @@ func (h *Handler) RegisterWebRoutes(mux *http.ServeMux, requireAuth func(http.Ha
 	mux.Handle("GET /web/learning-records/{id}", protect(h.getWeb))
 	mux.Handle("POST /web/learning-records/{id}/reviews", protect(h.saveReview))
 	mux.Handle("POST /web/learning-records/{id}/review-end", protect(h.setReviewEnded))
+	mux.Handle("POST /web/learning-records/{id}/delete", protect(h.deleteWeb))
 	mux.Handle("GET /web/reviews/due", protect(h.listDueReviews))
 	mux.Handle("GET /web/notification-email", protect(h.getNotificationEmail))
 	mux.Handle("POST /web/notification-email", protect(func(w http.ResponseWriter, r *http.Request, userID string) {
