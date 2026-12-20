@@ -31,6 +31,13 @@ async function assertSeededSession(state: E2EState): Promise<void> {
   if (!detail.ok) {
     throw new Error(`用意した学習記録の詳細が ${detail.status} になりました`)
   }
+
+  const deleteDetail = await fetch(`${base}/web/learning-records/${state.deleteRecordId}`, {
+    headers: { cookie: `session=${state.token}` },
+  })
+  if (!deleteDetail.ok) {
+    throw new Error(`用意した削除用学習記録の詳細が ${deleteDetail.status} になりました`)
+  }
 }
 
 export default async function globalSetup(): Promise<void> {
