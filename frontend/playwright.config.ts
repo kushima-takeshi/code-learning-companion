@@ -16,7 +16,7 @@ export default defineConfig({
   globalTeardown: "./e2e/global-teardown.ts",
   use: {
     baseURL,
-    video: "on",
+    video: { mode: "on", size: { width: 1280, height: 900 } },
     trace: "on",
     screenshot: "on",
     locale: "ja-JP",
@@ -25,7 +25,10 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1280, height: 900 },
+      },
     },
   ],
   webServer: {

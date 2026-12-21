@@ -1,6 +1,6 @@
 # 現在の作業
 
-更新日: 2026-12-20
+更新日: 2026-12-21
 現行計画: [第二案](implementation-plan-v2.md)
 現在地: main に再開用の依頼文コピー（[PR #89](https://github.com/kushima-takeshi/code-learning-companion/pull/89)）、例文の修正（[PR #93](https://github.com/kushima-takeshi/code-learning-companion/pull/93)）、通知ログ（[PR #94](https://github.com/kushima-takeshi/code-learning-companion/pull/94)）、詳細の復習状態（[PR #95](https://github.com/kushima-takeshi/code-learning-companion/pull/95)、[Issue #88](https://github.com/kushima-takeshi/code-learning-companion/issues/88)）、SMTP本送信（[PR #96](https://github.com/kushima-takeshi/code-learning-companion/pull/96)）、通知メールの登録・確認API（[PR #97](https://github.com/kushima-takeshi/code-learning-companion/pull/97)）、ホームの[登録・確認画面](learning/notification-email-settings.md)（[PR #98](https://github.com/kushima-takeshi/code-learning-companion/pull/98)）、配信停止・再開（[PR #99](https://github.com/kushima-takeshi/code-learning-companion/pull/99)）が入った。③の一部として、日次通知を各ユーザーの確認済みアドレスへ送る切り替え（[PR #101](https://github.com/kushima-takeshi/code-learning-companion/pull/101)）をmainに取り込んだ（実DBで確認）。2026-12-09 16:55〜16:56 JST、Grok Botが自分のコンピューターで、実GoサーバーとMailpit（main `de914fb`）により実メール通知を確認した。確認済みユーザーの確認済みアドレスに「2件」のメールが1通届き、確認待ちだけ・停止中のユーザーには届かなかった。同じJST日に再起動しても再送されず、停止を再開すると送られた。代わりに使ったもの: 偽のS3（起動時のバケット確認用）、GitHub OAuthの代わりにDBへ入れたセッション、DBへ入れた連携トークン、期限到来にするための `learning_records.created_at` の4日前への移動。未確認: ブラウザの画面、本物のGitHubログイン、08:00 JSTより前の判定。08:00 JST固定。復習終了中の記録は日次通知の候補から外す。送信直前の件数の再確認は、2026-12-11の合意で将来案（[future-ideas.md](../future-ideas.md#日次通知の送信直前に件数を再確認する)）へ移した。削除した学習記録は日次通知の候補から外れる。退会時に送信記録まで削除するかは仕様06で未決。ブロック4の詳細画面（PR #80）はユーザーによる実サーバー確認が残る。
 
@@ -39,7 +39,7 @@
 - 触る場所: `frontend/src/api/learningRecords.ts`、詳細画面、`App.tsx`、履歴一覧、Vitest、Playwright、仕様06と学習ノート。
 - 危ない点: 確認なしで消さない。送信中は二重送信と復習操作を止める。失敗時は詳細にとどめる。完了通知は App の状態で渡す。
 
-画面側は詳細の削除確認、一覧の完了通知、Vitest、PlaywrightのE2Eまで実装した。サーバー側APIは PR #112 で main に入っている。PlaywrightをCIへ載せる作業、履歴一覧の「終了」表示のブラウザ確認、ブロック4の詳細画面（PR #80）の実サーバー確認は残る。任意PRの削除とアカウント削除は別枠。
+画面側は詳細の削除確認、一覧の完了通知、Vitest、PlaywrightのE2Eまで実装した。E2E動画は1280×900の等倍で、削除確認欄を画面内へスクロールして撮る。サーバー側APIは PR #112 で main に入っている。PlaywrightをCIへ載せる作業、履歴一覧の「終了」表示のブラウザ確認、ブロック4の詳細画面（PR #80）の実サーバー確認は残る。任意PRの削除とアカウント削除は別枠。
 
 ブロック6 学習記録の削除（2026-12-13 合意。サーバーは本変更）
 
