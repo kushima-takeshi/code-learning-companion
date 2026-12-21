@@ -268,6 +268,16 @@ hash := sha256.Sum256([]byte(secret))
 
 場所: `backend/internal/connectiontoken/service.go` の `issueToken`。画面に出すのは `frontend/src/connection/ConnectionSection.tsx` の `ConnectionSection`。説明は [接続画面](connection-screen.md)。
 
+## アカウント削除
+
+本人の `users` 行を物理削除し、関連する本人データを CASCADE で消す操作。成功後は同じ GitHub ID でも新しいユーザー行になる。
+
+```go
+err := tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", userID).Scan(&lockedID)
+```
+
+場所: `backend/internal/account/service.go` の `DeleteAccount`。HTTPは `backend/internal/account/handler.go` の `Handler.delete`。説明は [アカウント削除](account-delete.md)。
+
 ## E2Eのセッション
 
 Playwrightがブラウザに載せるWebセッション。GitHubログインは使わず、テストが `sessions` へ本番と同じSHA-256のハッシュを入れる。`github_user_id` は負の固定値 `-900000000108`。サーバーの認証処理は変えない。
