@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kushima-takeshi/code-learning-companion/backend/internal/account"
 	"github.com/kushima-takeshi/code-learning-companion/backend/internal/auth"
 	"github.com/kushima-takeshi/code-learning-companion/backend/internal/config"
 	"github.com/kushima-takeshi/code-learning-companion/backend/internal/connectiontoken"
@@ -101,6 +102,9 @@ func main() {
 	learningRecordHandler.RegisterRoutes(mux, connectionTokens)
 	if err := learningRecordHandler.RegisterWebRoutes(mux, authHandler.RequireAPIAuth, cfg.CORSOrigin, emailDelivery); err != nil {
 		log.Fatalf("initialize web learning records: %v", err)
+	}
+	if err := account.NewHandler(account.New(database, objectStorage)).RegisterRoutes(mux, authHandler.RequireAPIAuth, cfg.CORSOrigin); err != nil {
+		log.Fatalf("initialize account deletion: %v", err)
 	}
 
 	mux.HandleFunc("GET /auth/github/login", authHandler.GitHubLogin)
