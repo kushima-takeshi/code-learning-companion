@@ -42,6 +42,7 @@ function App() {
   const [importResult, setImportResult] =
     useState<CreateSnapshotResponse | null>(null)
   const [pathname, setPathname] = useState(() => window.location.pathname)
+  const [recordDeleted, setRecordDeleted] = useState(false)
   const detailId = pathname.match(/^\/learning-records\/([^/]+)\/?$/)?.[1]
   const [confirmationParam] = useState(() =>
     detailId === undefined ? new URLSearchParams(window.location.search).get("notification_email") : null,
@@ -65,7 +66,10 @@ function App() {
   }, [isHomeReady, confirmationParam])
 
   useEffect(() => {
-    const syncPathname = () => setPathname(window.location.pathname)
+    const syncPathname = () => {
+      setPathname(window.location.pathname)
+      if (window.location.pathname !== "/") setRecordDeleted(false)
+    }
     window.addEventListener("popstate", syncPathname)
     return () => window.removeEventListener("popstate", syncPathname)
   }, [])
@@ -78,9 +82,10 @@ function App() {
     navigate(event.currentTarget.href)
   }
 
-  function navigate(href: string) {
+  function navigate(href: string, deleted = false) {
     window.history.pushState(null, "", href)
     setPathname(window.location.pathname)
+    setRecordDeleted(deleted)
   }
 
   useEffect(() => {
@@ -281,6 +286,7 @@ function App() {
               encodedRecordId={detailId}
               onNavigate={handleNavigate}
               onReviewSaved={() => navigate("/")}
+              onDeleted={() => navigate("/", true)}
               onSessionExpired={handleSessionExpired}
             />
           )}
@@ -308,6 +314,7 @@ function App() {
           />
           <LearningHistorySection
             key={user.id}
+            deletedNotice={recordDeleted}
             onNavigate={handleNavigate}
             onSessionExpired={handleSessionExpired}
           />

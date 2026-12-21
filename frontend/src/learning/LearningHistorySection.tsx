@@ -31,9 +31,11 @@ function groupRecords(records: LearningRecordSummary[]) {
 export function LearningHistorySection({
   onSessionExpired,
   onNavigate,
+  deletedNotice = false,
 }: {
   onSessionExpired: () => void
   onNavigate: MouseEventHandler<HTMLAnchorElement>
+  deletedNotice?: boolean
 }) {
   const [records, setRecords] = useState<LearningRecordSummary[]>([])
   const [request, setRequest] = useState({ offset: 0 })
@@ -80,6 +82,7 @@ export function LearningHistorySection({
   return (
     <section aria-labelledby="learning-history-heading">
       <h2 id="learning-history-heading">学習履歴</h2>
+      {deletedNotice && <p role="status">学習記録を削除しました</p>}
 
       {[...groupRecords(records)].map(([repository, group]) => (
         <section key={repository}>

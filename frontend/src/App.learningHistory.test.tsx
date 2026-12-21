@@ -11,6 +11,7 @@ function installFetch(
   due: () => Response | Promise<Response> = () => Response.json({ records: [] }),
   saveReview?: (init: RequestInit) => Response | Promise<Response>,
   changeReviewEnd?: (init: RequestInit) => Response | Promise<Response>,
+  deleteRecord?: (init: RequestInit) => Response | Promise<Response>,
 ) {
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input)
@@ -56,6 +57,10 @@ function installFetch(
         }
         if (init?.method === "POST" && changeReviewEnd && url.pathname === `/web${detailPath}/review-end`) {
           return changeReviewEnd(init)
+        }
+        if (init?.method === "POST" && deleteRecord && url.pathname === `/web${detailPath}/delete`) {
+          expect(init.credentials).toBe("include")
+          return deleteRecord(init)
         }
         if (url.pathname.startsWith("/web/learning-records/") && detail) {
           expect(init?.credentials).toBe("include")
@@ -649,4 +654,142 @@ it("未ログインで詳細URLを開いても詳細APIを呼ばない", async (
   expect(await screen.findByRole("link", { name: "GitHubでログイン" })).toBeInTheDocument()
   expect(screen.queryByRole("heading", { name: "学習記録の詳細" })).not.toBeInTheDocument()
   expect(detail).not.toHaveBeenCalled()
+})
+
+function renderDeleteDetail(
+  deleteRecord?: (init: RequestInit) => Response | Promise<Response>,
+  list: (url: URL) => Response | Promise<Response> = emptyList,
+  due: () => Response | Promise<Response> = () => Response.json({ records: [] }),
+) {
+  window.history.replaceState(null, "", detailPath)
+  const detail = vi.fn(() => Response.json(detailRecord))
+  installFetch(list, true, detail, due, undefined, undefined, deleteRecord)
+  return { ...render(<App />), detail }
+}
+
+async function openDeleteConfirm() {
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "この記録を削除" }))
+  return user
+}
+
+it("詳細の削除ボタンから確認欄を出し、キャンセルで通常の詳細へ戻る", async () => {
+  renderDeleteDetail()
+  const user = await openDeleteConfirm()
+
+  const confirm = within(screen.getByRole("region", { name: "学習記録の削除" }))
+  expect(confirm.getByText(`テーマ：${detailRecord.theme}`)).toBeInTheDocument()
+  expect(confirm.getByText(new Date(createdAt).toLocaleString())).toHaveAttribute("datetime", createdAt)
+  expect(confirm.getByText("削除すると元に戻せません。復習結果も一緒に消えます。")).toBeInTheDocument()
+  expect(confirm.getByRole("button", { name: "削除する" })).toBeEnabled()
+  expect(confirm.getByRole("button", { name: "キャンセル" })).toBeEnabled()
+  expect(screen.queryByRole("button", { name: "この記録を削除" })).not.toBeInTheDocument()
+
+  await user.click(confirm.getByRole("button", { name: "キャンセル" }))
+  expect(screen.getByRole("button", { name: "この記録を削除" })).toBeEnabled()
+  expect(screen.queryByText("削除すると元に戻せません。復習結果も一緒に消えます。")).not.toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: detailRecord.theme })).toBeInTheDocument()
+})
+
+const reviewActionNames = ["できた", "一部できた", "もう一度", "判定保留", "再開用の依頼文をコピー", "復習を終える"]
+
+it("確認欄を出しているあいだは復習操作を止め、キャンセルでまた押せる", async () => {
+  renderDeleteDetail()
+  for (const name of reviewActionNames) {
+    expect(await screen.findByRole("button", { name })).toBeEnabled()
+  }
+
+  const user = await openDeleteConfirm()
+  for (const name of reviewActionNames) {
+    expect(screen.getByRole("button", { name })).toBeDisabled()
+  }
+
+  await user.click(screen.getByRole("button", { name: "キャンセル" }))
+  for (const name of reviewActionNames) {
+    expect(screen.getByRole("button", { name })).toBeEnabled()
+  }
+})
+
+it("削除に成功すると一覧へ戻り、完了通知を出して一覧と期限一覧を再取得する", async () => {
+  let deleted = false
+  const list = vi.fn(() => Response.json({
+    records: deleted ? [record("keep")] : [record(detailId, "owner/repo"), record("keep")],
+    has_more: false,
+  }))
+  const due = vi.fn(() => Response.json({
+    records: deleted ? [] : [{
+      id: detailId, theme: detailRecord.theme, repository: "owner/repo", stage: 2, due_at: "2026-12-03T10:15:00Z",
+    }],
+  }))
+  const remove = vi.fn(() => {
+    deleted = true
+    return new Response(null, { status: 204 })
+  })
+  window.history.replaceState(null, "", "/")
+  installFetch(list, true, () => Response.json(detailRecord), due, undefined, undefined, remove)
+  const user = userEvent.setup()
+  render(<App />)
+
+  const historyBefore = within(await screen.findByRole("region", { name: "学習履歴" }))
+  await user.click(await historyBefore.findByRole("link", { name: detailRecord.theme }))
+  await user.click(await screen.findByRole("button", { name: "この記録を削除" }))
+  await user.click(screen.getByRole("button", { name: "削除する" }))
+
+  expect(remove).toHaveBeenCalledWith(expect.objectContaining({
+    method: "POST",
+    credentials: "include",
+  }))
+  expect(window.location.pathname).toBe("/")
+  expect(await screen.findByText("学習記録を削除しました")).toBeInTheDocument()
+  const history = within(await screen.findByRole("region", { name: "学習履歴" }))
+  expect(history.queryByRole("link", { name: detailRecord.theme })).not.toBeInTheDocument()
+  expect(await history.findByRole("link", { name: "学習テーマ keep" })).toBeInTheDocument()
+  const dueReviews = within(screen.getByRole("region", { name: "復習期限が来ている記録" }))
+  expect(await dueReviews.findByText("復習期限が来ている記録はありません")).toBeInTheDocument()
+  expect(list).toHaveBeenCalledTimes(2)
+  expect(due).toHaveBeenCalledTimes(2)
+})
+
+it("削除の送信中は削除・キャンセルと復習操作を止め、画面を離れると中断する", async () => {
+  const remove = vi.fn((_init: RequestInit) => new Promise<Response>(() => {}))
+  const { unmount } = renderDeleteDetail(remove)
+  const user = await openDeleteConfirm()
+
+  await user.click(screen.getByRole("button", { name: "削除する" }))
+  expect(screen.getByRole("button", { name: "削除する" })).toBeDisabled()
+  expect(screen.getByRole("button", { name: "キャンセル" })).toBeDisabled()
+  expect(screen.getByRole("button", { name: "できた" })).toBeDisabled()
+  expect(screen.getByRole("button", { name: "復習を終える" })).toBeDisabled()
+  await user.click(screen.getByRole("button", { name: "削除する" }))
+  expect(remove).toHaveBeenCalledTimes(1)
+
+  unmount()
+  expect(remove.mock.calls[0][0].signal?.aborted).toBe(true)
+})
+
+it.each([
+  { failure: "404", respond: () => Response.json({ error: "record_not_found" }, { status: 404 }), message: "学習記録が見つかりませんでした" },
+  { failure: "500", respond: () => Response.json({ error: "internal_error" }, { status: 500 }), message: "学習記録を削除できませんでした" },
+  { failure: "通信失敗", respond: () => Promise.reject(new Error("offline")), message: "学習記録を削除できませんでした" },
+])("削除が$failureなら詳細にとどまり、確認欄の下にエラーを出す", async ({ respond, message }) => {
+  renderDeleteDetail(respond)
+  const user = await openDeleteConfirm()
+
+  await user.click(screen.getByRole("button", { name: "削除する" }))
+
+  const confirm = within(screen.getByRole("region", { name: "学習記録の削除" }))
+  expect(await confirm.findByRole("alert")).toHaveTextContent(message)
+  expect(screen.getByRole("heading", { name: detailRecord.theme })).toBeInTheDocument()
+  expect(window.location.pathname).toBe(detailPath)
+  expect(confirm.getByRole("button", { name: "削除する" })).toBeEnabled()
+})
+
+it("削除APIの401で既存のGitHubログインへ戻る", async () => {
+  renderDeleteDetail(() => Response.json({ error: "unauthorized" }, { status: 401 }))
+  const user = await openDeleteConfirm()
+
+  await user.click(screen.getByRole("button", { name: "削除する" }))
+
+  expect(await screen.findByRole("link", { name: "GitHubでログイン" })).toBeInTheDocument()
+  expect(screen.queryByRole("heading", { name: "学習記録の詳細" })).not.toBeInTheDocument()
 })

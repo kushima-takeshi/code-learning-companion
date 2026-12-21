@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEventHandler } from "react"
 import {
+  deleteLearningRecord,
   getLearningRecord,
   reviewResults,
   saveReviewResult,
@@ -23,11 +24,13 @@ export function LearningRecordDetailSection({
   encodedRecordId,
   onNavigate,
   onReviewSaved,
+  onDeleted,
   onSessionExpired,
 }: {
   encodedRecordId: string
   onNavigate: MouseEventHandler<HTMLAnchorElement>
   onReviewSaved: () => void
+  onDeleted: () => void
   onSessionExpired: () => void
 }) {
   const [result, setResult] = useState<LearningRecordDetail | "loading" | "not-found" | "failed">("loading")
@@ -35,9 +38,12 @@ export function LearningRecordDetailSection({
   const [saveError, setSaveError] = useState<string | null>(null)
   const [endError, setEndError] = useState(false)
   const [copyState, setCopyState] = useState<"copying" | "copied" | "failed">()
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const saveRequest = useRef<AbortController | null>(null)
   const review = typeof result === "object" ? result.review : undefined
   const canReview = review && !review.ended && !review.completed && review.due
+  const reviewLocked = saving || confirmingDelete
 
   useEffect(() => {
     const controller = new AbortController()
@@ -137,6 +143,35 @@ export function LearningRecordDetailSection({
     }
   }
 
+  async function handleDelete() {
+    if (typeof result !== "object" || saveRequest.current) return
+
+    const controller = new AbortController()
+    saveRequest.current = controller
+    setSaving(true)
+    setDeleteError(null)
+    setSaveError(null)
+    setEndError(false)
+
+    try {
+      const outcome = await deleteLearningRecord(encodedRecordId, controller.signal)
+      if (controller.signal.aborted) return
+
+      if (outcome === "deleted") {
+        onDeleted()
+      } else if (outcome === "unauthorized") {
+        onSessionExpired()
+      } else {
+        setDeleteError("学習記録が見つかりませんでした")
+      }
+    } catch {
+      if (!controller.signal.aborted) setDeleteError("学習記録を削除できませんでした")
+    } finally {
+      saveRequest.current = null
+      if (!controller.signal.aborted) setSaving(false)
+    }
+  }
+
   return (
     <section aria-labelledby="learning-record-detail-heading" className="learning-record-detail">
       <a href="/" onClick={onNavigate}>学習履歴へ戻る</a>
@@ -169,7 +204,7 @@ export function LearningRecordDetailSection({
                     <button
                       key={reviewResult}
                       type="button"
-                      disabled={saving}
+                      disabled={reviewLocked}
                       onClick={() => void handleSaveReview(reviewResult)}
                     >
                       {reviewResult}
@@ -180,7 +215,7 @@ export function LearningRecordDetailSection({
                 <button
                   className="resume-copy-button"
                   type="button"
-                  disabled={copyState === "copying"}
+                  disabled={copyState === "copying" || reviewLocked}
                   onClick={() => void handleCopyResumeRequest(decodeURIComponent(encodedRecordId))}
                 >
                   再開用の依頼文をコピー
@@ -193,7 +228,7 @@ export function LearningRecordDetailSection({
               <button
                 className="review-end-button"
                 type="button"
-                disabled={saving}
+                disabled={reviewLocked}
                 onClick={() => void handleSetReviewEnded(!result.review.ended)}
               >
                 {result.review.ended ? "再開する" : "復習を終える"}
@@ -223,6 +258,56 @@ export function LearningRecordDetailSection({
               </dl>
             </section>
           ))}
+          <hr className="learning-record-delete-divider" />
+          <section aria-labelledby="learning-record-delete-heading" className="learning-record-delete">
+            <h3 id="learning-record-delete-heading">学習記録の削除</h3>
+            {!confirmingDelete ? (
+              <button
+                className="learning-record-delete-button"
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  setConfirmingDelete(true)
+                  setDeleteError(null)
+                }}
+              >
+                この記録を削除
+              </button>
+            ) : (
+              <div className="learning-record-delete-confirm">
+                <p>テーマ：{result.theme}</p>
+                <p>
+                  保存日時：
+                  <time dateTime={result.created_at}>
+                    {new Date(result.created_at).toLocaleString()}
+                  </time>
+                </p>
+                <p>削除すると元に戻せません。復習結果も一緒に消えます。</p>
+                <div className="learning-record-delete-actions">
+                  <button
+                    className="learning-record-delete-confirm-button"
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleDelete()}
+                  >
+                    削除する
+                  </button>
+                  <button
+                    className="learning-record-delete-cancel-button"
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      setConfirmingDelete(false)
+                      setDeleteError(null)
+                    }}
+                  >
+                    キャンセル
+                  </button>
+                </div>
+                {deleteError && <p role="alert">{deleteError}</p>}
+              </div>
+            )}
+          </section>
         </>
       )}
     </section>
