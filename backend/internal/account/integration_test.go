@@ -365,12 +365,80 @@ func TestAccountDeleteDoesNotSendReviewNotification(t *testing.T) {
 	}
 }
 
+func TestAccountDeleteWaitsForReviewNotification(t *testing.T) {
+	app := newTestApp(t, true)
+	morning := time.Date(2026, 12, 20, 23, 0, 0, 0, time.UTC) // 08:00 JST on 2026-12-21
+	owner := insertUser(t, app.db, 62, "owner")
+	cookie := insertSession(t, app.db, owner, time.Now().Add(time.Hour))
+	insertVerifiedEmail(t, app.db, owner, morning)
+	insertLearningRecord(t, app.db, owner, morning.Add(-96*time.Hour))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	sender := &mailRecorder{block: func() {
+		close(started)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}}
+	records := learningrecord.New(app.db)
+	delivery := learningrecord.ReviewNotificationDelivery{Sender: sender, AppURL: appOrigin}
+
+	notifyDone := make(chan error, 1)
+	go func() {
+		notifyDone <- records.SendDueReviewNotifications(ctx, morning, delivery)
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("notification send did not start")
+	}
+
+	deleteDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		deleteDone <- postDelete(app.mux, appOrigin, "", cookie)
+	}()
+	waitUntilUserLockWait(t, ctx, app.db, deleteDone)
+	if countRows(t, app.db, "users", "id", owner) != 1 {
+		t.Fatal("delete must wait while notification holds the user lock")
+	}
+
+	close(release)
+	select {
+	case err := <-notifyDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("notification did not finish")
+	}
+	if sender.count() != 1 {
+		t.Fatalf("notification sent while holding the user lock: %d", sender.count())
+	}
+	select {
+	case res := <-deleteDone:
+		checkNoContent(t, res)
+	case <-ctx.Done():
+		t.Fatal("delete did not finish after notification")
+	}
+	if countRows(t, app.db, "users", "id", owner) != 0 {
+		t.Fatal("user remained after delete waited for notification")
+	}
+}
+
 type mailRecorder struct {
 	mu    sync.Mutex
 	mails int
+	block func()
 }
 
 func (r *mailRecorder) Send(context.Context, learningrecord.ReviewMail) error {
+	if r.block != nil {
+		r.block()
+	}
 	r.mu.Lock()
 	r.mails++
 	r.mu.Unlock()
@@ -680,6 +748,36 @@ func countRows(t *testing.T, db *sql.DB, table, column, id string) int {
 		t.Fatal(err)
 	}
 	return count
+}
+
+func waitUntilUserLockWait(t *testing.T, ctx context.Context, db *sql.DB, response <-chan *httptest.ResponseRecorder) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var waiting bool
+		err := db.QueryRowContext(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM pg_stat_activity
+				WHERE datname = current_database()
+				  AND wait_event_type = 'Lock'
+				  AND query LIKE 'SELECT id FROM users WHERE id = $1 FOR UPDATE%'
+			)
+		`).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			return
+		}
+		select {
+		case res := <-response:
+			t.Fatalf("delete returned before waiting on the user lock: %d %s", res.Code, res.Body)
+		case <-ctx.Done():
+			t.Fatalf("waiting for delete to block on the user lock: %v", ctx.Err())
+		case <-ticker.C:
+		}
+	}
 }
 
 func waitUntilBlocked(t *testing.T, ctx context.Context, db *sql.DB, blockerPID int, response <-chan *httptest.ResponseRecorder) {

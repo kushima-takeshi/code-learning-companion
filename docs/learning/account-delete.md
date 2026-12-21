@@ -57,7 +57,7 @@ stateDiagram-v2
 
 Storage キーの例: スナップショットが `a/body.md` などを持ち、変更ファイル本文が `a/contents/0.txt`、会話が `a/conversation.md` なら、この7キーをコミット前に覚える。B さんのキーは集めない。コミット後に A さんのキーだけ消す。1件の Delete が失敗しても、残りのキーは続けて試し、応答は204。
 
-確認のテストは `backend/internal/account/integration_test.go` にある。000013 の up/down/up、再接続つき退会、他ユーザー残存、Cookie、S3成功と失敗、退会後の Bearer と他端末セッション、確認リンク、同一 GitHub 再ログイン、通知との直列化、未ログイン、別オリジンを見る。
+確認のテストは `backend/internal/account/integration_test.go` にある。000013 の up/down/up、再接続つき退会、他ユーザー残存、Cookie、S3成功と失敗、退会後の Bearer と他端末セッション、確認リンク、同一 GitHub 再ログイン、未ログイン、別オリジンを見る。通知との直列化は、退会が先なら送らないことと、送信が先にユーザー行をロックしていれば退会が送信完了まで待つことの両方を見る。
 
 テストが見る約束は仕様06の受け入れ条件と同じ。実装の細部、たとえば `updated_at` は見ない。他ユーザーの行が残ること、退会した本人の行が無いこと、応答コードと Cookie とログを見る。
 
