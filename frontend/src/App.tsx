@@ -5,6 +5,10 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react
 import { apiBaseURL, fetchHealth } from "./api/health"
 import { fetchMe, logout } from "./api/auth"
 import type { CreateSnapshotResponse } from "./api/prSnapshots"
+import {
+  AccountDeleteSection,
+  AccountDeletedMessage,
+} from "./account/AccountDeleteSection"
 import { ConnectionSection } from "./connection/ConnectionSection"
 import { DueReviewsSection } from "./learning/DueReviewsSection"
 import { LearningHistorySection } from "./learning/LearningHistorySection"
@@ -43,6 +47,8 @@ function App() {
     useState<CreateSnapshotResponse | null>(null)
   const [pathname, setPathname] = useState(() => window.location.pathname)
   const [recordDeleted, setRecordDeleted] = useState(false)
+  const [accountDeleted, setAccountDeleted] = useState(false)
+  const [accountDeleteBusy, setAccountDeleteBusy] = useState(false)
   const detailId = pathname.match(/^\/learning-records\/([^/]+)\/?$/)?.[1]
   const [confirmationParam] = useState(() =>
     detailId === undefined ? new URLSearchParams(window.location.search).get("notification_email") : null,
@@ -53,7 +59,16 @@ function App() {
   const isHomeReady = !authLoading && !authError && detailId === undefined
   const showHome = isHomeReady && user !== null
 
-  const handleSessionExpired = useCallback(() => setUser(null), [])
+  const handleSessionExpired = useCallback(() => {
+    setAccountDeleteBusy(false)
+    setUser(null)
+  }, [])
+
+  const handleAccountDeleted = useCallback(() => {
+    setAccountDeleteBusy(false)
+    setAccountDeleted(true)
+    setUser(null)
+  }, [])
 
   useEffect(() => {
     if (!isHomeReady || confirmationParam === null) return
@@ -75,6 +90,10 @@ function App() {
   }, [])
 
   function handleNavigate(event: MouseEvent<HTMLAnchorElement>) {
+    if (accountDeleteBusy) {
+      event.preventDefault()
+      return
+    }
     if (event.defaultPrevented || event.button !== 0 || event.metaKey ||
         event.ctrlKey || event.shiftKey || event.altKey) return
 
@@ -273,7 +292,7 @@ function App() {
           <button
             type="button"
             onClick={handleLogout}
-            disabled={logoutPending || importPending}
+            disabled={logoutPending || importPending || accountDeleteBusy}
           >
             {logoutPending ? "ログアウト中…" : "ログアウト"}
           </button>
@@ -299,6 +318,8 @@ function App() {
 
           {isHomeReady && <NotificationEmailConfirmationMessage confirmation={confirmation} />}
 
+          {accountDeleted && <AccountDeletedMessage />}
+
           <a href={`${apiBaseURL()}/auth/github/login`}>
             GitHubでログイン
           </a>
@@ -307,136 +328,155 @@ function App() {
 
       {showHome && (
         <div>
-          <DueReviewsSection
-            key={`due-reviews-${user.id}`}
-            onNavigate={handleNavigate}
-            onSessionExpired={handleSessionExpired}
-          />
-          <LearningHistorySection
-            key={user.id}
-            deletedNotice={recordDeleted}
-            onNavigate={handleNavigate}
-            onSessionExpired={handleSessionExpired}
-          />
-
-          <section>
-            <h2>PR を取り込む</h2>
-
-            <form
-              onSubmit={(event) => {
+          <fieldset
+            className="home-operations"
+            disabled={accountDeleteBusy}
+            onClick={(event) => {
+              if (!accountDeleteBusy) return
+              const target = event.target
+              if (target instanceof Element && target.closest("a")) {
                 event.preventDefault()
-                void handleImport(conversationFileInput.current?.files?.[0] ?? null)
-              }}
-            >
-              <div>
-                <label htmlFor="pr-url">公開 PR の URL</label>
-                <input
-                  id="pr-url"
-                  type="url"
-                  value={prURL}
-                  onChange={(event) => setPrURL(event.target.value)}
-                  placeholder="https://github.com/owner/repo/pull/123"
-                  required
-                />
-              </div>
+              }
+            }}
+          >
+            <DueReviewsSection
+              key={`due-reviews-${user.id}`}
+              onNavigate={handleNavigate}
+              onSessionExpired={handleSessionExpired}
+            />
+            <LearningHistorySection
+              key={user.id}
+              deletedNotice={recordDeleted}
+              onNavigate={handleNavigate}
+              onSessionExpired={handleSessionExpired}
+            />
 
-              <div>
-                <label htmlFor="conversation-file">
-                  会話の Markdown ファイル（任意）
-                </label>
-                <input
-                  id="conversation-file"
-                  type="file"
-                  ref={conversationFileInput}
-                />
-              </div>
-              <button type="submit" disabled={importPending}>
-                {importPending ? "取り込んでいます" : "取り込む"}
-              </button>
+            <section>
+              <h2>PR を取り込む</h2>
 
-              {importError && <p role="alert">{importError}</p>}
-
-              {importResult && (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void handleImport(conversationFileInput.current?.files?.[0] ?? null)
+                }}
+              >
                 <div>
-                  <p role="status">
-                    {importResult.warning
-                      ? "PR は保存しました。Markdown を選び直してください"
-                      : "PR を保存しました"}
-                  </p>
-                  <h3>{importResult.title}</h3>
-
-                  <p>
-                    <a
-                      href={importResult.html_url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {importResult.html_url}
-                    </a>
-                  </p>
-
-                  <p>
-                    head SHA：<code>{importResult.head_sha}</code>
-                  </p>
-                  <h4>変更ファイル</h4>
-
-                  {importResult.changed_files.length === 0 ? (
-                    <p>変更ファイルはありません</p>
-                  ) : (
-                    <ul>
-                      {importResult.changed_files.map((filename) => (
-                        <li key={filename}>
-                          <code>{filename}</code>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <p>
-                    会話ファイル：
-                    {importResult.conversation_filename ?? "保存なし"}
-                  </p>
+                  <label htmlFor="pr-url">公開 PR の URL</label>
+                  <input
+                    id="pr-url"
+                    type="url"
+                    value={prURL}
+                    onChange={(event) => setPrURL(event.target.value)}
+                    placeholder="https://github.com/owner/repo/pull/123"
+                    required
+                  />
                 </div>
-              )}
-            </form>
-          </section>
-          <section>
-            <h2>取り込み履歴</h2>
 
-            {snapshotsLoading ? (
-              <p>履歴を読み込んでいます</p>
-            ) : snapshotsError ? (
-              <p role="alert">{snapshotsError}</p>
-            ) : snapshots.length === 0 ? (
-              <p>取り込み履歴はまだありません</p>
-            ) : (
-              <ul>
-                {snapshots.map((snapshot) => (
-                  <li key={snapshot.ID}>
-                    <a
-                      href={snapshot.HTMLURL}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {snapshot.Title}
-                    </a>
-                    <p>{snapshot.HTMLURL}</p>
-                    <p>
-                      head SHA：<code>{snapshot.HeadSHA}</code>
+                <div>
+                  <label htmlFor="conversation-file">
+                    会話の Markdown ファイル（任意）
+                  </label>
+                  <input
+                    id="conversation-file"
+                    type="file"
+                    ref={conversationFileInput}
+                  />
+                </div>
+                <button type="submit" disabled={importPending}>
+                  {importPending ? "取り込んでいます" : "取り込む"}
+                </button>
+
+                {importError && <p role="alert">{importError}</p>}
+
+                {importResult && (
+                  <div>
+                    <p role="status">
+                      {importResult.warning
+                        ? "PR は保存しました。Markdown を選び直してください"
+                        : "PR を保存しました"}
                     </p>
+                    <h3>{importResult.title}</h3>
+
                     <p>
-                      取り込み日時：
-                      {new Date(snapshot.CreatedAt).toLocaleString()}
+                      <a
+                        href={importResult.html_url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {importResult.html_url}
+                      </a>
                     </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-          <ConnectionSection />
-          <HomeNotificationEmail
-            key={`notification-email-${user.id}`}
-            confirmation={confirmation}
+
+                    <p>
+                      head SHA：<code>{importResult.head_sha}</code>
+                    </p>
+                    <h4>変更ファイル</h4>
+
+                    {importResult.changed_files.length === 0 ? (
+                      <p>変更ファイルはありません</p>
+                    ) : (
+                      <ul>
+                        {importResult.changed_files.map((filename) => (
+                          <li key={filename}>
+                            <code>{filename}</code>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <p>
+                      会話ファイル：
+                      {importResult.conversation_filename ?? "保存なし"}
+                    </p>
+                  </div>
+                )}
+              </form>
+            </section>
+            <section>
+              <h2>取り込み履歴</h2>
+
+              {snapshotsLoading ? (
+                <p>履歴を読み込んでいます</p>
+              ) : snapshotsError ? (
+                <p role="alert">{snapshotsError}</p>
+              ) : snapshots.length === 0 ? (
+                <p>取り込み履歴はまだありません</p>
+              ) : (
+                <ul>
+                  {snapshots.map((snapshot) => (
+                    <li key={snapshot.ID}>
+                      <a
+                        href={snapshot.HTMLURL}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {snapshot.Title}
+                      </a>
+                      <p>{snapshot.HTMLURL}</p>
+                      <p>
+                        head SHA：<code>{snapshot.HeadSHA}</code>
+                      </p>
+                      <p>
+                        取り込み日時：
+                        {new Date(snapshot.CreatedAt).toLocaleString()}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <ConnectionSection />
+            <HomeNotificationEmail
+              key={`notification-email-${user.id}`}
+              confirmation={confirmation}
+              onSessionExpired={handleSessionExpired}
+            />
+          </fieldset>
+          <AccountDeleteSection
+            key={`account-delete-${user.id}`}
+            githubLogin={user.github_login}
+            onDeleted={handleAccountDeleted}
             onSessionExpired={handleSessionExpired}
+            onBusyChange={setAccountDeleteBusy}
           />
         </div>
       )}

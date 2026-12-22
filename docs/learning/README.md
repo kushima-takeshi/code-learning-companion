@@ -27,7 +27,8 @@
 | [復習の終了・再開](review-end.md) | 詳細で復習を終える・再開する。学習履歴に終了を表示する |
 | [学習記録の削除](learning-record-delete.md) | 詳細で確認して本人の学習記録を物理削除し、復習結果も一緒に消す |
 | [アカウント削除](account-delete.md) | 本人のアカウントを物理削除し、関連データと接続をまとめて消す |
-| [PlaywrightのE2E](playwright-review-e2e.md) | 詳細の終了・再開と学習記録の削除を、実スタックのブラウザで一度通す |
+| [アカウント削除の画面](account-delete-screen.md) | ホーム最下部でユーザー名を確認して退会し、未ログインのホームに完了を出す |
+| [PlaywrightのE2E](playwright-review-e2e.md) | 詳細の終了・再開、学習記録の削除、アカウント削除を、実スタックのブラウザで一度通す |
 | [復習のメール通知](review-notification-log.md) | 期限到来件数とリンクを本人の確認済みアドレスへSMTPで送り、成功した日をユーザーごとに記録する |
 | [復習通知メールの登録・確認と配信停止](review-notification-email.md) | 24時間有効のリンクで宛先を確認し、日次メールの停止・再開を保存する |
 | [復習通知メールの設定画面](notification-email-settings.md) | ホームで宛先を登録・再送し、確認結果を表示して日次配信を切り替える |
