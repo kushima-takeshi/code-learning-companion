@@ -314,9 +314,11 @@ jobs:
       # go vet と gofmt では拾えない、エラー無視や Close 漏れを見る。
       # 設定は backend/.golangci.yml。mcp は今回の対象外。
       # uses は defaults.run の対象外なので、作業ディレクトリを明示する。
+      # v10.0.0 はあるが、移動するメジャー タグ v10 はまだ無い。
+      # この workflow の他の action と同じく、解決できるメジャー タグ v9 を使う。
       - name: golangci-lintを実行する
         if: steps.gate.outputs.run == 'true'
-        uses: golangci/golangci-lint-action@v10
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
           working-directory: backend
