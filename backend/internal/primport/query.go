@@ -10,7 +10,7 @@ import (
 func (s *Service) List(
 	ctx context.Context,
 	userID string,
-) ([]SnapshotSummary, error) {
+) (snapshots []SnapshotSummary, err error) {
 	rows, err := s.db.QueryContext(
 		ctx,
 		`
@@ -26,9 +26,9 @@ func (s *Service) List(
 	if err != nil {
 		return nil, fmt.Errorf("list PR snapshots: %w", err)
 	}
-	defer rows.Close()
+	defer func() { err = closeRows(rows, err) }()
 
-	snapshots := make([]SnapshotSummary, 0)
+	snapshots = make([]SnapshotSummary, 0)
 
 	for rows.Next() {
 		var snapshot SnapshotSummary

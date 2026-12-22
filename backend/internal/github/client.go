@@ -54,7 +54,7 @@ func (c *Client) fetchPRDetail(
 	owner string,
 	repo string,
 	number int,
-) (*prResponse, error) {
+) (detail *prResponse, err error) {
 	requestURL := fmt.Sprintf(
 		"https://api.github.com/repos/%s/%s/pulls/%d",
 		owner,
@@ -75,7 +75,7 @@ func (c *Client) fetchPRDetail(
 	if err != nil {
 		return nil, ErrGitHubUnavailable
 	}
-	defer resp.Body.Close()
+	defer func() { err = closeBody(resp.Body, err) }()
 
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, ErrPRNotFound
@@ -84,12 +84,12 @@ func (c *Client) fetchPRDetail(
 		return nil, ErrGitHubUnavailable
 	}
 
-	var detail prResponse
-	if err := json.NewDecoder(resp.Body).Decode(&detail); err != nil {
+	var decoded prResponse
+	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
 		return nil, ErrGitHubUnavailable
 	}
 
-	return &detail, nil
+	return &decoded, nil
 }
 
 func (c *Client) fetchDiff(
@@ -97,7 +97,7 @@ func (c *Client) fetchDiff(
 	owner string,
 	repo string,
 	number int,
-) (string, error) {
+) (diff string, err error) {
 	requestURL := fmt.Sprintf(
 		"https://api.github.com/repos/%s/%s/pulls/%d",
 		owner,
@@ -118,7 +118,7 @@ func (c *Client) fetchDiff(
 	if err != nil {
 		return "", ErrGitHubUnavailable
 	}
-	defer resp.Body.Close()
+	defer func() { err = closeBody(resp.Body, err) }()
 
 	if resp.StatusCode != http.StatusOK {
 		return "", ErrGitHubUnavailable
@@ -135,7 +135,7 @@ func (c *Client) fetchDiff(
 func (c *Client) fetchFilesPage(
 	ctx context.Context,
 	pageURL string,
-) ([]fileResponse, string, error) {
+) (files []fileResponse, nextURL string, err error) {
 	if err := validatePageURL(pageURL); err != nil {
 		return nil, "", err
 	}
@@ -153,18 +153,17 @@ func (c *Client) fetchFilesPage(
 	if err != nil {
 		return nil, "", ErrGitHubUnavailable
 	}
-	defer resp.Body.Close()
+	defer func() { err = closeBody(resp.Body, err) }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", ErrGitHubUnavailable
 	}
 
-	var files []fileResponse
 	if err := json.NewDecoder(resp.Body).Decode(&files); err != nil {
 		return nil, "", ErrGitHubUnavailable
 	}
 
-	nextURL := nextPageURL(resp.Header.Get("Link"))
+	nextURL = nextPageURL(resp.Header.Get("Link"))
 
 	return files, nextURL, nil
 }
@@ -205,7 +204,7 @@ func (c *Client) fetchFiles(
 func (c *Client) fetchCommitsPage(
 	ctx context.Context,
 	pageURL string,
-) ([]commitResponse, string, error) {
+) (commits []commitResponse, nextURL string, err error) {
 	if err := validatePageURL(pageURL); err != nil {
 		return nil, "", err
 	}
@@ -223,18 +222,17 @@ func (c *Client) fetchCommitsPage(
 	if err != nil {
 		return nil, "", ErrGitHubUnavailable
 	}
-	defer resp.Body.Close()
+	defer func() { err = closeBody(resp.Body, err) }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", ErrGitHubUnavailable
 	}
 
-	var commits []commitResponse
 	if err := json.NewDecoder(resp.Body).Decode(&commits); err != nil {
 		return nil, "", ErrGitHubUnavailable
 	}
 
-	nextURL := nextPageURL(resp.Header.Get("Link"))
+	nextURL = nextPageURL(resp.Header.Get("Link"))
 
 	return commits, nextURL, nil
 }
@@ -275,7 +273,7 @@ func (c *Client) fetchCommits(
 func (c *Client) fetchReviewCommentsPage(
 	ctx context.Context,
 	pageURL string,
-) ([]reviewCommentResponse, string, error) {
+) (comments []reviewCommentResponse, nextURL string, err error) {
 	if err := validatePageURL(pageURL); err != nil {
 		return nil, "", err
 	}
@@ -293,18 +291,17 @@ func (c *Client) fetchReviewCommentsPage(
 	if err != nil {
 		return nil, "", ErrGitHubUnavailable
 	}
-	defer resp.Body.Close()
+	defer func() { err = closeBody(resp.Body, err) }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", ErrGitHubUnavailable
 	}
 
-	var comments []reviewCommentResponse
 	if err := json.NewDecoder(resp.Body).Decode(&comments); err != nil {
 		return nil, "", ErrGitHubUnavailable
 	}
 
-	nextURL := nextPageURL(resp.Header.Get("Link"))
+	nextURL = nextPageURL(resp.Header.Get("Link"))
 
 	return comments, nextURL, nil
 }

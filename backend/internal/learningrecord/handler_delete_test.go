@@ -3,6 +3,7 @@ package learningrecord
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -252,7 +253,11 @@ func TestDeleteSerializesWithReviewSaveAndEnd(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer tx.Rollback()
+			defer func() {
+				if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+					t.Errorf("rollback: %v", err)
+				}
+			}()
 			var blockerPID int
 			if err := tx.QueryRowContext(ctx, `
 				SELECT pg_backend_pid() FROM learning_records
@@ -344,7 +349,11 @@ func TestDeleteLearningRecordWaitsForRowLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() {
+		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			t.Errorf("rollback: %v", err)
+		}
+	}()
 	var blockerPID int
 	if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM learning_records WHERE id = $1 FOR UPDATE", id).Scan(&blockerPID); err != nil {
 		t.Fatal(err)

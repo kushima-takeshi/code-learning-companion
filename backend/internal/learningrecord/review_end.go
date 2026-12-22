@@ -7,12 +7,12 @@ import (
 	"time"
 )
 
-func (s *Service) setReviewEnded(ctx context.Context, userID, recordID string, ended bool) (reviewStatus, error) {
+func (s *Service) setReviewEnded(ctx context.Context, userID, recordID string, ended bool) (status reviewStatus, err error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return reviewStatus{}, fmt.Errorf("begin review end: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { err = finishTx(tx, err) }()
 
 	var wasEnded bool
 	err = tx.QueryRowContext(ctx, `
@@ -36,7 +36,7 @@ func (s *Service) setReviewEnded(ctx context.Context, userID, recordID string, e
 		}
 	}
 
-	status, err := queryReviewStatus(ctx, tx, userID, recordID, now)
+	status, err = queryReviewStatus(ctx, tx, userID, recordID, now)
 	if err != nil {
 		return reviewStatus{}, err
 	}
