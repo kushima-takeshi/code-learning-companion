@@ -10,13 +10,13 @@ import (
 // Reviews disappear through ON DELETE CASCADE.
 // The row lock is the same one saveReview and setReviewEnded take.
 // A missing row, including another owner's row, is sql.ErrNoRows.
-func (s *Service) deleteLearningRecord(ctx context.Context, userID, recordID string) error {
+func (s *Service) deleteLearningRecord(ctx context.Context, userID, recordID string) (err error) {
 	// Match setReviewEnded's Read Committed isolation. The shared row lock serializes writes.
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return fmt.Errorf("begin learning record delete: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { err = finishTx(tx, err) }()
 
 	var id string
 	err = tx.QueryRowContext(ctx, `

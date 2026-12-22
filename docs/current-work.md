@@ -41,6 +41,10 @@
 
 画面側は本変更で実装した。Vitest 136件、`npm run build`、Playwright の E2E 3件が成功した。E2E は PostgreSQL・MinIO・Go・Vite の実スタックで、ホーム最下部へスクロールし、確認欄を開き、`e2e-account-delete` を入力して退会し、未ログインのホームに「アカウントを削除しました」が出て、再読み込みでは完了通知が残らず、退会したユーザーの `users`・`sessions`・`learning_records` が消え、終了・再開用ユーザーは残ることを確認した。動画は 1280×900 の等倍。サーバー側 API は PR #117 で main に入っている。Playwright を CI へ載せる作業、履歴一覧の「終了」表示のブラウザ確認、ブロック4の詳細画面（PR #80）の実サーバー確認は残る。任意PRの単体削除は別枠。
 
+backend の golangci-lint（2026-12-22）
+
+backend に `golangci-lint` v2.16.0 を入れ、CI の `backend` ジョブで `errcheck` / `staticcheck` / `rowserrcheck` / `sqlclosecheck` / `bodyclose` を回す。既存の Close / Rollback の error 未検査はコード側で直した。仕様レビューの3件は、`finishTx` が成功結果を Rollback 失敗で変えないこと、同じ helper を4パッケージに置くこと、GitHub Body Close 失敗の扱いを、コードコメントに判断・理由・却下案として残した。手元では `golangci-lint run ./...`、`go vet ./...`、`gofmt -l .`、`go test ./... -count=1` が成功。`mcp/` は対象外。製品の次の一手は変えていない。
+
 ブロック6 アカウント削除・サーバー（2026-12-21 合意）
 
 - 決めたこと: `POST /web/account/delete`（セッション認証＋オリジン保護、204、`session` Cookie 削除）で本人の `users` 行を物理削除し、`ON DELETE CASCADE` で全本人データ（学習記録・復習・セッション・接続・通知設定・送信記録・PRスナップショット・会話メタ情報）を消す。`connection_reconnections` の外部キー2本もマイグレーション 000013 で `ON DELETE CASCADE` に揃え、DB コミット後に S3 の PR スナップショット・会話オブジェクトをベストエフォートで削除する。

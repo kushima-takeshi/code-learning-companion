@@ -3,6 +3,7 @@ package primport
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/kushima-takeshi/code-learning-companion/backend/internal/auth"
@@ -58,7 +59,11 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 
 	default:
-		defer file.Close()
+		defer func() {
+			if err := file.Close(); err != nil {
+				log.Printf("close uploaded conversation file: %v", err)
+			}
+		}()
 
 		upload = &UploadFile{
 			Filename: header.Filename,

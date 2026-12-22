@@ -152,7 +152,11 @@ func testService(t *testing.T) (*Service, *fakeFetcher, *memoryStore, *recording
 	state := &recordingDB{}
 	db := sql.OpenDB(recordingConnector{state})
 	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close db: %v", err)
+		}
+	})
 	return &Service{db: db, github: fetcher, store: store}, fetcher, store, state
 }
 func testInput() ImportInput {

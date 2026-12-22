@@ -1,0 +1,23 @@
+# backend の静的検査。CI の go vet / gofmt とは役割を分ける。
+# 最初は、エラー無視とリソース解放漏れに絞る。
+version: "2"
+
+linters:
+  # 既定の linter は使わない。下で有効にしたものだけを実行する。
+  default: none
+  enable:
+    # 戻り値の error を捨てていないか見る。
+    - errcheck
+    # 到達しないコードや誤った API の使い方を見る。
+    - staticcheck
+    # sql.Rows の反復後に Err を見ていない箇所を見る。
+    - rowserrcheck
+    # sql.Rows / Stmt の Close 漏れを見る。
+    - sqlclosecheck
+    # HTTP 応答の Body を閉じていない箇所を見る。
+    - bodyclose
+
+issues:
+  # 導入時も既存の指摘を隠さない。
+  max-issues-per-linter: 0
+  max-same-issues: 0

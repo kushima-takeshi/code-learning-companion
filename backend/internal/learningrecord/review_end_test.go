@@ -2,6 +2,7 @@ package learningrecord
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -22,7 +23,11 @@ func TestReviewSaveWaitsForReviewEndCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() {
+		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			t.Errorf("rollback: %v", err)
+		}
+	}()
 	var endPID int
 	if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM learning_records WHERE id = $1 FOR UPDATE", id).Scan(&endPID); err != nil {
 		t.Fatal(err)

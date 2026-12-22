@@ -33,12 +33,12 @@ type snapshotFiles []struct {
 
 // DeleteAccount locks the user, collects Storage keys, and physically deletes the user.
 // Related rows disappear through ON DELETE CASCADE. Storage deletion runs after commit.
-func (s *Service) DeleteAccount(ctx context.Context, userID string) error {
+func (s *Service) DeleteAccount(ctx context.Context, userID string) (err error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return fmt.Errorf("begin account delete: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { err = finishTx(tx, err) }()
 
 	var lockedID string
 	err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", userID).Scan(&lockedID)
@@ -73,7 +73,7 @@ func (s *Service) DeleteAccount(ctx context.Context, userID string) error {
 	return nil
 }
 
-func collectObjectKeys(ctx context.Context, tx *sql.Tx, userID string) ([]string, error) {
+func collectObjectKeys(ctx context.Context, tx *sql.Tx, userID string) (keys []string, err error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT body_key, diff_key, files_key, commits_key, review_comments_key, changed_files
 		FROM pr_snapshots WHERE user_id = $1
@@ -81,10 +81,9 @@ func collectObjectKeys(ctx context.Context, tx *sql.Tx, userID string) ([]string
 	if err != nil {
 		return nil, fmt.Errorf("list PR snapshot keys: %w", err)
 	}
-	defer rows.Close()
+	defer func() { err = closeRows(rows, err) }()
 
 	seen := map[string]struct{}{}
-	var keys []string
 	add := func(key string) {
 		if key == "" {
 			return
@@ -125,7 +124,7 @@ func collectObjectKeys(ctx context.Context, tx *sql.Tx, userID string) ([]string
 	if err != nil {
 		return nil, fmt.Errorf("list conversation keys: %w", err)
 	}
-	defer convRows.Close()
+	defer func() { err = closeRows(convRows, err) }()
 	for convRows.Next() {
 		var key string
 		if err := convRows.Scan(&key); err != nil {
