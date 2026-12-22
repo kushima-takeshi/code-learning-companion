@@ -41,8 +41,9 @@ export function AccountDeleteSection({
   useEffect(() => {
     return () => {
       request.current?.abort()
+      onBusyChange(false)
     }
-  }, [])
+  }, [onBusyChange])
 
   function openConfirm() {
     setConfirming(true)

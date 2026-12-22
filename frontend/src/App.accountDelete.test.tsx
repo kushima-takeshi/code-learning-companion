@@ -62,6 +62,9 @@ function installFetch(
           return response
         }
       default:
+        if (url.pathname.startsWith("/web/learning-records/")) {
+          return new Response(null, { status: 404 })
+        }
         throw new Error(`unexpected fetch ${url.pathname}`)
     }
   })
@@ -237,6 +240,24 @@ it("送信中は確認欄とホームの他操作を止め、二重送信しな�
 
   unmount()
   expect(remove.mock.calls[0][0].signal?.aborted).toBe(true)
+})
+
+it("確認中にブラウザの戻るで詳細へ移ると、詳細の操作を止めない", async () => {
+  installFetch()
+  await renderHome()
+  await openConfirm()
+  expect(screen.getByRole("button", { name: "ログアウト" })).toBeDisabled()
+
+  window.history.pushState(null, "", "/learning-records/keep")
+  window.dispatchEvent(new PopStateEvent("popstate"))
+
+  expect(await screen.findByRole("link", { name: "学習履歴へ戻る" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "ログアウト" })).toBeEnabled()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("link", { name: "学習履歴へ戻る" }))
+  expect(window.location.pathname).toBe("/")
+  expect(await screen.findByRole("heading", { name: "アカウント削除" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "ログアウト" })).toBeEnabled()
 })
 
 it.each([
