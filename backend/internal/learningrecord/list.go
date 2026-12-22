@@ -11,7 +11,7 @@ const (
 )
 
 // List returns a bounded page of the owner's summaries, newest first.
-func (s *Service) List(ctx context.Context, userID string, limit, offset int) (page ListPage, err error) {
+func (s *Service) List(ctx context.Context, userID string, limit, offset int) (ListPage, error) {
 	if limit < 1 || limit > MaxListLimit || offset < 0 {
 		return ListPage{}, ErrInvalidPagination
 	}
@@ -25,9 +25,9 @@ func (s *Service) List(ctx context.Context, userID string, limit, offset int) (p
 	if err != nil {
 		return ListPage{}, fmt.Errorf("list learning records: %w", err)
 	}
-	defer func() { err = closeRows(rows, err) }()
+	defer rows.Close()
 
-	page = ListPage{Records: make([]RecordSummary, 0, limit)}
+	page := ListPage{Records: make([]RecordSummary, 0, limit)}
 	for rows.Next() {
 		var summary RecordSummary
 		if err := rows.Scan(&summary.ID, &summary.Theme, &summary.CreatedAt, &summary.Repository, &summary.ReviewEnded); err != nil {

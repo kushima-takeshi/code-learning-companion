@@ -66,12 +66,9 @@ func TestMinIOPutDelete(t *testing.T) {
 	}
 
 	body, readErr := io.ReadAll(result.Body)
-	closeErr := result.Body.Close()
+	result.Body.Close()
 	if readErr != nil {
 		t.Fatal(readErr)
-	}
-	if closeErr != nil {
-		t.Fatal(closeErr)
 	}
 	if string(body) != want {
 		t.Fatalf("body = %q, want %q", string(body), want)

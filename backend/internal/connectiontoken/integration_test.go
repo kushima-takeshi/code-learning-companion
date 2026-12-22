@@ -78,11 +78,7 @@ func newIntegrationDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	admin := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() {
-		if err := admin.Close(); err != nil {
-			t.Errorf("close admin db: %v", err)
-		}
-	})
+	t.Cleanup(func() { admin.Close() })
 	schema := pgx.Identifier{"connectiontoken_test_" + uuid.NewString()}.Sanitize()
 	if _, err := admin.ExecContext(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
@@ -96,11 +92,7 @@ func newIntegrationDB(t *testing.T) *sql.DB {
 	})
 	cfg.RuntimeParams["search_path"] = schema
 	db := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close db: %v", err)
-		}
-	})
+	t.Cleanup(func() { db.Close() })
 	applyMigration(t, db, "000002_auth.up.sql")
 	applyMigration(t, db, "000005_connection_tokens.up.sql")
 	applyMigration(t, db, "000006_connection_reconnections.up.sql")

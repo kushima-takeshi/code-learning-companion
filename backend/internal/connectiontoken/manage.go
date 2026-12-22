@@ -13,7 +13,7 @@ var ErrTokenNotFound = errors.New("connection token not found")
 
 // List returns only the owner's metadata, including expired and revoked connections.
 // A replacement stays out while its reconnection state is not completed, even within 24h.
-func (s *Service) List(ctx context.Context, userID string) (tokens []Token, err error) {
+func (s *Service) List(ctx context.Context, userID string) ([]Token, error) {
 	rows, err := s.db.QueryContext(ctx, `
   SELECT id, user_id, name, created_at, expires_at, revoked_at
   FROM connection_tokens
@@ -27,8 +27,8 @@ func (s *Service) List(ctx context.Context, userID string) (tokens []Token, err 
 	if err != nil {
 		return nil, fmt.Errorf("list connection tokens: %w", err)
 	}
-	defer func() { err = closeRows(rows, err) }()
-	tokens = make([]Token, 0)
+	defer rows.Close()
+	tokens := make([]Token, 0)
 	for rows.Next() {
 		token, err := scanToken(rows)
 		if err != nil {

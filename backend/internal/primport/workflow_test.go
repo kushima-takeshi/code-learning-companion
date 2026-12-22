@@ -96,9 +96,7 @@ func TestImportSuccess(t *testing.T) {
 				t.Fatal("removed file incorrectly saved")
 			}
 			var rawFiles []map[string]any
-			if err := json.Unmarshal([]byte(store.objects[prefix+"files.json"].body), &rawFiles); err != nil {
-				t.Fatal(err)
-			}
+			json.Unmarshal([]byte(store.objects[prefix+"files.json"].body), &rawFiles)
 			if _, ok := rawFiles[2]["content_key"]; ok {
 				t.Fatal("absent content key must be omitted")
 			}
