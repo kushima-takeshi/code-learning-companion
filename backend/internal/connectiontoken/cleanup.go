@@ -28,13 +28,13 @@ type CleanupResult struct {
 // reconnection's expires_at counts too. Deleting an old token also deletes
 // every unfinished replacement issued from it, even when that replacement's
 // own expiry is still inside 90 days. A completed replacement stays.
-func (s *Service) CleanupUnusableTokens(ctx context.Context, now time.Time) (result CleanupResult, err error) {
+func (s *Service) CleanupUnusableTokens(ctx context.Context, now time.Time) (CleanupResult, error) {
 	cutoff := now.UTC().Truncate(time.Microsecond).Add(-UnusableRetention)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return CleanupResult{}, fmt.Errorf("cleanup unusable tokens: %w", err)
 	}
-	defer func() { err = finishTx(tx, err) }()
+	defer tx.Rollback()
 
 	ids, err := lockedIDs(ctx, tx, `
 		SELECT t.id
@@ -119,12 +119,13 @@ func deleteByIDs(ctx context.Context, tx *sql.Tx, query string, ids []string, bo
 	return int(count), nil
 }
 
-func lockedIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) (ids []string, err error) {
+func lockedIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("cleanup unusable tokens: %w", err)
 	}
-	defer func() { err = closeRows(rows, err) }()
+	defer rows.Close()
+	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {

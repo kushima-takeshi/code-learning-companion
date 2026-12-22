@@ -101,12 +101,12 @@ func (s *Service) saveRecords(
 	keys snapshotKeys,
 	files []storedFile,
 	conversation *savedConversation,
-) (err error) {
+) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin import transaction: %w", err)
 	}
-	defer func() { err = finishTx(tx, err) }()
+	defer tx.Rollback()
 
 	err = insertSnapshot(
 		ctx,

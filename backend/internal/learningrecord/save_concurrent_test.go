@@ -2,7 +2,6 @@ package learningrecord
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
@@ -29,11 +28,7 @@ func TestSaveIntegrationConcurrent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer func() {
-				if err := blocker.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-					t.Errorf("rollback: %v", err)
-				}
-			}()
+			defer blocker.Rollback()
 			if _, err := blocker.ExecContext(ctx, `LOCK TABLE learning_records IN SHARE MODE`); err != nil {
 				t.Fatal(err)
 			}

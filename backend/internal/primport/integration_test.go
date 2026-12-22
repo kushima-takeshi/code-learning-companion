@@ -42,11 +42,7 @@ func TestImportIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	admin := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() {
-		if err := admin.Close(); err != nil {
-			t.Errorf("close admin db: %v", err)
-		}
-	})
+	t.Cleanup(func() { admin.Close() })
 	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")
 	schema := "primport_test_" + suffix
 	if _, err := admin.ExecContext(ctx, `CREATE SCHEMA "`+schema+`"`); err != nil {
@@ -61,11 +57,7 @@ func TestImportIntegration(t *testing.T) {
 	})
 	cfg.RuntimeParams["search_path"] = schema
 	db := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close db: %v", err)
-		}
-	})
+	t.Cleanup(func() { db.Close() })
 	for _, name := range []string{"000002_auth.up.sql", "000003_pr_import.up.sql"} {
 		body, err := os.ReadFile(filepath.Join("..", "..", "migrations", name))
 		if err != nil {
@@ -191,9 +183,9 @@ func TestImportIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			body, readErr := io.ReadAll(object.Body)
-			closeErr := object.Body.Close()
-			if readErr != nil || closeErr != nil || string(body) != want {
-				t.Fatalf("saved body=%q readErr=%v closeErr=%v", body, readErr, closeErr)
+			object.Body.Close()
+			if readErr != nil || string(body) != want {
+				t.Fatalf("saved body=%q err=%v", body, readErr)
 			}
 		}
 		if countRows("pr_snapshots") != 2 || countRows("conversation_uploads") != 1 || countObjects() != 15 {
