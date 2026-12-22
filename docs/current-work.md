@@ -1,6 +1,6 @@
 # 現在の作業
 
-更新日: 2026-12-21
+更新日: 2026-12-22
 現行計画: [第二案](implementation-plan-v2.md)
 現在地: main に再開用の依頼文コピー（[PR #89](https://github.com/kushima-takeshi/code-learning-companion/pull/89)）、例文の修正（[PR #93](https://github.com/kushima-takeshi/code-learning-companion/pull/93)）、通知ログ（[PR #94](https://github.com/kushima-takeshi/code-learning-companion/pull/94)）、詳細の復習状態（[PR #95](https://github.com/kushima-takeshi/code-learning-companion/pull/95)、[Issue #88](https://github.com/kushima-takeshi/code-learning-companion/issues/88)）、SMTP本送信（[PR #96](https://github.com/kushima-takeshi/code-learning-companion/pull/96)）、通知メールの登録・確認API（[PR #97](https://github.com/kushima-takeshi/code-learning-companion/pull/97)）、ホームの[登録・確認画面](learning/notification-email-settings.md)（[PR #98](https://github.com/kushima-takeshi/code-learning-companion/pull/98)）、配信停止・再開（[PR #99](https://github.com/kushima-takeshi/code-learning-companion/pull/99)）が入った。③の一部として、日次通知を各ユーザーの確認済みアドレスへ送る切り替え（[PR #101](https://github.com/kushima-takeshi/code-learning-companion/pull/101)）をmainに取り込んだ（実DBで確認）。2026-12-09 16:55〜16:56 JST、Grok Botが自分のコンピューターで、実GoサーバーとMailpit（main `de914fb`）により実メール通知を確認した。確認済みユーザーの確認済みアドレスに「2件」のメールが1通届き、確認待ちだけ・停止中のユーザーには届かなかった。同じJST日に再起動しても再送されず、停止を再開すると送られた。代わりに使ったもの: 偽のS3（起動時のバケット確認用）、GitHub OAuthの代わりにDBへ入れたセッション、DBへ入れた連携トークン、期限到来にするための `learning_records.created_at` の4日前への移動。未確認: ブラウザの画面、本物のGitHubログイン、08:00 JSTより前の判定。08:00 JST固定。復習終了中の記録は日次通知の候補から外す。送信直前の件数の再確認は、2026-12-11の合意で将来案（[future-ideas.md](../future-ideas.md#日次通知の送信直前に件数を再確認する)）へ移した。削除した学習記録は日次通知の候補から外れる。退会時は送信記録も CASCADE で消す（仕様06、2026-12-21）。ブロック4の詳細画面（PR #80）はユーザーによる実サーバー確認が残る。
 
@@ -31,6 +31,10 @@
 [PR #28](https://github.com/kushima-takeshi/code-learning-companion/pull/28)（連携トークン認証付きの学習記録保存・詳細取得API）は origin/main の `f51f8b0` でマージ済み。当時の origin/main（`32eba97`）から `codex/learning-record-save-detail-api` を作成し、既存の未コミットのレビュー引き継ぎメモは保全して引き継いだ。ユーザーは保存・詳細取得APIの契約に合意し、そのPR単位で直接実装・検証・コミット・プッシュ・PR作成まで進め、途中の実装や確認をユーザーへ振らないよう依頼した。その許可はPR #28の範囲に限る。[PR #30](https://github.com/kushima-takeshi/code-learning-companion/pull/30)（説明の型）もマージ済みで、機能の現在地は変えていない。[PR #29](https://github.com/kushima-takeshi/code-learning-companion/pull/29)（再接続のサーバー処理）は origin/main の `943c4eb` でマージ済み。範囲は保存先・開始／状態取得／完了／やり直しAPI・一覧成功との連携・排他制御・未完了24時間の拒否。ユーザーはそのPR単位で設計・直接実装・実DB検証・小さなコミット・プッシュ・PR作成まで任せ、途中の実装や確認をユーザーへ振らず進めるよう依頼した。その許可はPR #29の範囲に限る。作業ブランチは `f51f8b0` から `codex/connection-reconnect-api` を作成し、未追跡の説明画像`output/`は保全し、コミット対象に含めなかった。接続画面・MCP・定期整理・ブロック2全体の完了は後続とする。
 
 ## 次の一手
+
+backend の golangci-lint（2026-12-22）
+
+backend に `golangci-lint` v2.16.0 を入れ、CI の `backend` ジョブで `errcheck` / `staticcheck` / `rowserrcheck` / `sqlclosecheck` / `bodyclose` を回す。既存の Close / Rollback の error 未検査はコード側で直した。手元では `golangci-lint run ./...`、`go vet ./...`、`gofmt -l .`、`go test ./... -count=1` が成功。`mcp/` は対象外。製品の次の一手は変えていない。
 
 ブロック6 アカウント削除・サーバー（2026-12-21 合意）
 
