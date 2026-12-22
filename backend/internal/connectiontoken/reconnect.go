@@ -93,12 +93,12 @@ func newReconnect(ctx context.Context, tx *sql.Tx, old Token, now time.Time) (Re
 }
 
 // StartReconnect returns the current operation on a retry, without re-disclosing its secret.
-func (s *Service) StartReconnect(ctx context.Context, userID, oldID string) (ReconnectResult, error) {
+func (s *Service) StartReconnect(ctx context.Context, userID, oldID string) (result ReconnectResult, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ReconnectResult{}, err
 	}
-	defer tx.Rollback()
+	defer func() { err = finishTx(tx, err) }()
 	old, err := lockTarget(ctx, tx, userID, oldID)
 	if err != nil {
 		return ReconnectResult{}, err
@@ -123,7 +123,7 @@ func (s *Service) StartReconnect(ctx context.Context, userID, oldID string) (Rec
 			return ReconnectResult{}, err
 		}
 	}
-	result, err := newReconnect(ctx, tx, old, now)
+	result, err = newReconnect(ctx, tx, old, now)
 	if err != nil {
 		return ReconnectResult{}, err
 	}
@@ -171,12 +171,12 @@ func activeReplacement(ctx context.Context, tx *sql.Tx, r Reconnection, clock fu
 
 // ConfirmReconnect is called only after a successful list query with this token.
 // It grants no Web management permission and never revokes the old token.
-func (s *Service) ConfirmReconnect(ctx context.Context, userID, tokenID string) error {
+func (s *Service) ConfirmReconnect(ctx context.Context, userID, tokenID string) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { err = finishTx(tx, err) }()
 	var id string
 	err = tx.QueryRowContext(ctx, `SELECT id FROM connection_reconnections WHERE user_id=$1 AND new_token_id=$2`, userID, tokenID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -211,13 +211,13 @@ func (s *Service) ConfirmReconnect(ctx context.Context, userID, tokenID string) 
 	return tx.Commit()
 }
 
-func (s *Service) CompleteReconnect(ctx context.Context, userID, id string) (Reconnection, error) {
+func (s *Service) CompleteReconnect(ctx context.Context, userID, id string) (r Reconnection, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Reconnection{}, err
 	}
-	defer tx.Rollback()
-	r, _, err := lockReconnect(ctx, tx, userID, id)
+	defer func() { err = finishTx(tx, err) }()
+	r, _, err = lockReconnect(ctx, tx, userID, id)
 	if err != nil {
 		return Reconnection{}, err
 	}
@@ -262,12 +262,12 @@ func retireReconnect(ctx context.Context, tx *sql.Tx, r Reconnection, state stri
 
 // RestartReconnect invalidates the abandoned new token and creates a fresh attempt atomically.
 // The old operation ID becomes stale; retrying it cannot issue yet another token.
-func (s *Service) RestartReconnect(ctx context.Context, userID, id string) (ReconnectResult, error) {
+func (s *Service) RestartReconnect(ctx context.Context, userID, id string) (result ReconnectResult, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ReconnectResult{}, err
 	}
-	defer tx.Rollback()
+	defer func() { err = finishTx(tx, err) }()
 	r, old, err := lockReconnect(ctx, tx, userID, id)
 	if err != nil {
 		return ReconnectResult{}, err
@@ -282,7 +282,7 @@ func (s *Service) RestartReconnect(ctx context.Context, userID, id string) (Reco
 	if err := retireReconnect(ctx, tx, r, "superseded", now); err != nil {
 		return ReconnectResult{}, err
 	}
-	result, err := newReconnect(ctx, tx, old, now)
+	result, err = newReconnect(ctx, tx, old, now)
 	if err != nil {
 		return ReconnectResult{}, err
 	}

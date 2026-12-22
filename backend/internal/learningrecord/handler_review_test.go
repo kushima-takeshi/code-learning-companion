@@ -2,7 +2,9 @@ package learningrecord
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -156,7 +158,11 @@ func TestWebSaveReviewConflictHTTPIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() {
+		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			t.Errorf("rollback: %v", err)
+		}
+	}()
 	var winnerPID int
 	if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&winnerPID); err != nil {
 		t.Fatal(err)

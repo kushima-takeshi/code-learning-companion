@@ -74,7 +74,7 @@ func queryReviewStatus(ctx context.Context, db reviewStatusQuerier, userID, reco
 	return status, nil
 }
 
-func (s *Service) listDueReviews(ctx context.Context, userID string) ([]dueReview, error) {
+func (s *Service) listDueReviews(ctx context.Context, userID string) (records []dueReview, err error) {
 	now := s.now()
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, theme, repository, stage, due_at
@@ -90,9 +90,9 @@ func (s *Service) listDueReviews(ctx context.Context, userID string) ([]dueRevie
 	if err != nil {
 		return nil, fmt.Errorf("list due reviews: %w", err)
 	}
-	defer rows.Close()
+	defer func() { err = closeRows(rows, err) }()
 
-	records := make([]dueReview, 0)
+	records = make([]dueReview, 0)
 	for rows.Next() {
 		var record dueReview
 		if err := rows.Scan(&record.ID, &record.Theme, &record.Repository, &record.Stage, &record.DueAt); err != nil {

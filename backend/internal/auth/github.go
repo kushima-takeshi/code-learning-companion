@@ -65,7 +65,12 @@ func FetchGitHubUser(
 	if err != nil {
 		return 0, "", "", "", fmt.Errorf("GitHub token request failed")
 	}
-	defer resp.Body.Close()
+	defer func() {
+		// FetchGitHubUser は GitHub 失敗を説明文の error で返す。Close 失敗も同じ形にする。
+		if closeErr := resp.Body.Close(); closeErr != nil && err == nil {
+			err = fmt.Errorf("close GitHub token response: %w", closeErr)
+		}
+	}()
 
 	if resp.StatusCode != http.StatusOK {
 		return 0, "", "", "", fmt.Errorf(
@@ -119,7 +124,11 @@ func FetchGitHubUser(
 			"GitHub user request failed",
 		)
 	}
-	defer userResp.Body.Close()
+	defer func() {
+		if closeErr := userResp.Body.Close(); closeErr != nil && err == nil {
+			err = fmt.Errorf("close GitHub user response: %w", closeErr)
+		}
+	}()
 
 	if userResp.StatusCode != http.StatusOK {
 		return 0, "", "", "", fmt.Errorf(

@@ -22,7 +22,7 @@ type SMTPMailSender struct {
 	From     string
 }
 
-func (s SMTPMailSender) Send(ctx context.Context, message ReviewMail) error {
+func (s SMTPMailSender) Send(ctx context.Context, message ReviewMail) (err error) {
 	if !singleSMTPAddress(message.To) {
 		return fmt.Errorf("SMTP recipient must be a single email address")
 	}
@@ -38,8 +38,18 @@ func (s SMTPMailSender) Send(ctx context.Context, message ReviewMail) error {
 	if err != nil {
 		return fmt.Errorf("connect to SMTP: %w", err)
 	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer func() {
+		closeErr := conn.Close()
+		if err == nil || closeErr == nil {
+			// DATA 受理後や timeout による Close 失敗では再送しない。
+			return
+		}
+		err = fmt.Errorf("%w; close SMTP connection: %v", err, closeErr)
+	}()
+	stop := context.AfterFunc(ctx, func() {
+		// 期限切れで待ちを打ち切る。Close の失敗は上の defer で扱う。
+		_ = conn.Close()
+	})
 	defer stop()
 
 	client, err := smtp.NewClient(conn, s.Host)

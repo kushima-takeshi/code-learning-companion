@@ -52,12 +52,12 @@ func (s *Service) getNotificationEmail(ctx context.Context, userID string) (noti
 	return state, err
 }
 
-func (s *Service) setNotificationEmailUnsubscribed(ctx context.Context, userID string, unsubscribed bool) (notificationEmailState, error) {
+func (s *Service) setNotificationEmailUnsubscribed(ctx context.Context, userID string, unsubscribed bool) (state notificationEmailState, err error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return notificationEmailState{}, err
 	}
-	defer tx.Rollback()
+	defer func() { err = finishTx(tx, err) }()
 
 	// Share the daily sender's user lock before locking the email row.
 	// Registration and confirmation don't acquire a user lock after locking the email row.
@@ -70,7 +70,7 @@ func (s *Service) setNotificationEmailUnsubscribed(ctx context.Context, userID s
 		return notificationEmailState{}, err
 	}
 
-	state, err := scanNotificationEmailState(tx.QueryRowContext(ctx, `
+	state, err = scanNotificationEmailState(tx.QueryRowContext(ctx, `
 		SELECT `+notificationEmailStateColumns+` FROM review_notification_emails WHERE user_id = $1 FOR UPDATE
 	`, lockedUserID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -105,12 +105,12 @@ func (s *Service) setNotificationEmailUnsubscribed(ctx context.Context, userID s
 	return state, nil
 }
 
-func (s *Service) registerNotificationEmail(ctx context.Context, userID, email string, delivery NotificationEmailDelivery) (notificationEmailState, error) {
+func (s *Service) registerNotificationEmail(ctx context.Context, userID, email string, delivery NotificationEmailDelivery) (state notificationEmailState, err error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return notificationEmailState{}, err
 	}
-	defer tx.Rollback()
+	defer func() { err = finishTx(tx, err) }()
 
 	// Create a lock target even for the first registration. An unsuccessful send rolls this back too.
 	_, err = tx.ExecContext(ctx, `
@@ -120,7 +120,7 @@ func (s *Service) registerNotificationEmail(ctx context.Context, userID, email s
 	if err != nil {
 		return notificationEmailState{}, err
 	}
-	state, err := scanNotificationEmailState(tx.QueryRowContext(ctx, `
+	state, err = scanNotificationEmailState(tx.QueryRowContext(ctx, `
 		SELECT `+notificationEmailStateColumns+` FROM review_notification_emails WHERE user_id = $1 FOR UPDATE
 	`, userID))
 	if err != nil {
@@ -179,7 +179,7 @@ func (s *Service) registerNotificationEmail(ctx context.Context, userID, email s
 	return state, nil
 }
 
-func (s *Service) confirmNotificationEmail(ctx context.Context, token string) (bool, error) {
+func (s *Service) confirmNotificationEmail(ctx context.Context, token string) (ok bool, err error) {
 	if len(token) != 64 {
 		return false, nil
 	}
@@ -187,7 +187,7 @@ func (s *Service) confirmNotificationEmail(ctx context.Context, token string) (b
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
+	defer func() { err = finishTx(tx, err) }()
 
 	var userID string
 	var expiresAt time.Time

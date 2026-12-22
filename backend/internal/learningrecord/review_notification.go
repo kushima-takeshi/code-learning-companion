@@ -66,7 +66,7 @@ func (s *Service) SendDueReviewNotifications(ctx context.Context, now time.Time,
 	return sendErr
 }
 
-func (s *Service) listDueReviewNotifications(ctx context.Context, now time.Time, notifiedOn string) ([]reviewNotification, error) {
+func (s *Service) listDueReviewNotifications(ctx context.Context, now time.Time, notifiedOn string) (notifications []reviewNotification, err error) {
 	const query = `
 		SELECT record.user_id, count(*)
 		FROM learning_records AS record
@@ -89,9 +89,8 @@ func (s *Service) listDueReviewNotifications(ctx context.Context, now time.Time,
 	if err != nil {
 		return nil, fmt.Errorf("select due review notifications: %w", err)
 	}
-	defer rows.Close()
+	defer func() { err = closeRows(rows, err) }()
 
-	var notifications []reviewNotification
 	for rows.Next() {
 		var notification reviewNotification
 		if err := rows.Scan(&notification.userID, &notification.dueCount); err != nil {
@@ -105,12 +104,12 @@ func (s *Service) listDueReviewNotifications(ctx context.Context, now time.Time,
 	return notifications, nil
 }
 
-func (s *Service) sendReviewNotification(ctx context.Context, now time.Time, notifiedOn string, notification reviewNotification, delivery ReviewNotificationDelivery) error {
+func (s *Service) sendReviewNotification(ctx context.Context, now time.Time, notifiedOn string, notification reviewNotification, delivery ReviewNotificationDelivery) (err error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return fmt.Errorf("begin review notification: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { err = finishTx(tx, err) }()
 
 	var userID string
 	err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", notification.userID).Scan(&userID)
