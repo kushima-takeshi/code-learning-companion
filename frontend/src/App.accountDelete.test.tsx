@@ -262,6 +262,7 @@ it("確認中にブラウザの戻るで詳細へ移ると、詳細の操作を�
 
 it.each([
   { failure: "500", respond: () => Response.json({ error: "internal_error" }, { status: 500 }) },
+  { failure: "403", respond: () => Response.json({ error: "forbidden" }, { status: 403 }) },
   { failure: "通信失敗", respond: () => Promise.reject(new Error("offline")) },
 ])("削除が$failureならログイン中の画面にとどまり、確認欄の下にエラーを出す", async ({ respond }) => {
   installFetch(respond)
