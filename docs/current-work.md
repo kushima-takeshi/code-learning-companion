@@ -1,6 +1,6 @@
 # 現在の作業
 
-更新日: 2026-12-21
+更新日: 2026-12-22
 現行計画: [第二案](implementation-plan-v2.md)
 現在地: main に再開用の依頼文コピー（[PR #89](https://github.com/kushima-takeshi/code-learning-companion/pull/89)）、例文の修正（[PR #93](https://github.com/kushima-takeshi/code-learning-companion/pull/93)）、通知ログ（[PR #94](https://github.com/kushima-takeshi/code-learning-companion/pull/94)）、詳細の復習状態（[PR #95](https://github.com/kushima-takeshi/code-learning-companion/pull/95)、[Issue #88](https://github.com/kushima-takeshi/code-learning-companion/issues/88)）、SMTP本送信（[PR #96](https://github.com/kushima-takeshi/code-learning-companion/pull/96)）、通知メールの登録・確認API（[PR #97](https://github.com/kushima-takeshi/code-learning-companion/pull/97)）、ホームの[登録・確認画面](learning/notification-email-settings.md)（[PR #98](https://github.com/kushima-takeshi/code-learning-companion/pull/98)）、配信停止・再開（[PR #99](https://github.com/kushima-takeshi/code-learning-companion/pull/99)）が入った。③の一部として、日次通知を各ユーザーの確認済みアドレスへ送る切り替え（[PR #101](https://github.com/kushima-takeshi/code-learning-companion/pull/101)）をmainに取り込んだ（実DBで確認）。2026-12-09 16:55〜16:56 JST、Grok Botが自分のコンピューターで、実GoサーバーとMailpit（main `de914fb`）により実メール通知を確認した。確認済みユーザーの確認済みアドレスに「2件」のメールが1通届き、確認待ちだけ・停止中のユーザーには届かなかった。同じJST日に再起動しても再送されず、停止を再開すると送られた。代わりに使ったもの: 偽のS3（起動時のバケット確認用）、GitHub OAuthの代わりにDBへ入れたセッション、DBへ入れた連携トークン、期限到来にするための `learning_records.created_at` の4日前への移動。未確認: ブラウザの画面、本物のGitHubログイン、08:00 JSTより前の判定。08:00 JST固定。復習終了中の記録は日次通知の候補から外す。送信直前の件数の再確認は、2026-12-11の合意で将来案（[future-ideas.md](../future-ideas.md#日次通知の送信直前に件数を再確認する)）へ移した。削除した学習記録は日次通知の候補から外れる。退会時は送信記録も CASCADE で消す（仕様06、2026-12-21）。ブロック4の詳細画面（PR #80）はユーザーによる実サーバー確認が残る。
 
@@ -26,11 +26,20 @@
 | 3. 自作スキルで学習し、確認した記録を保存 | 完了。ユーザーが2026-11-18〜19にCursorアプリから手動確認済み。保存成功、サーバー停止中の失敗と再送、`get_learning_record` での再取得。次はブロック4 | 順序3〜5 |
 | 4. アプリで履歴を見返す | PR1〜PR4はマージ済み。リポジトリ情報の保存・取得とWeb APIは実DB検証済み。[履歴一覧](learning/learning-history-list.md)とPR5の[詳細画面](learning/learning-record-detail.md)は実装・Vitest確認済み。ユーザーによる実サーバー確認待ち | 順序6 |
 | 5. 復習・通知 | [結果保存API](learning/web-review-results.md)と[期限一覧API](learning/web-due-reviews.md)は実DB検証済み。[ホームの期限一覧](learning/due-reviews-screen.md)、[詳細での結果保存](learning/review-result-screen.md)、[再開用の依頼文コピー](learning/review-resume-copy.md)は実装・Vitest確認済み。[詳細の復習状態](learning/web-learning-records.md)はPR #95でマージ済み。[日次のSMTP送信](learning/review-notification-log.md)はPR #96でマージ済み。各ユーザーの確認済みアドレスへ送り（[PR #101](https://github.com/kushima-takeshi/code-learning-companion/pull/101)でmainに取り込み済み）、08:00 JST固定。[登録・確認API](learning/review-notification-email.md)はPR #97でマージ済み・実DB検証済み。[設定画面](learning/notification-email-settings.md)はPR #98でマージ済み。配信停止・再開はPR #99でマージ済み。③の確認済みアドレスへの切り替えは実DBで確認済みで、2026-12-09にGrok Botのコンピューターで実GoサーバーとMailpitにより確認済み。[復習の終了・再開](learning/review-end.md)のサーバー側はPR #104でマージ済み。PostgreSQL 17の実DBで、000012のup/down/up、HTTP（終了・再開の冪等、履歴の保持、再開後の段階と期限、終了中の結果保存の409）、結果保存との同時実行、通知候補・期限一覧からの除外を統合テストで確認済み。画面はPR #108でmainに入った。詳細の終了・再開はPlaywrightのE2Eで実スタックを確認した。CIへの組み込みと、履歴一覧の「終了」表示のブラウザ確認は未実施。送信直前の件数の再確認は、2026-12-11の合意で将来案（[future-ideas.md](../future-ideas.md#日次通知の送信直前に件数を再確認する)）へ移した。削除した学習記録は日次通知の候補から外れる。退会時は送信記録も CASCADE で消す | 順序7〜8 |
-| 6. 削除・全体利用上限・公開前確認 | [学習記録の物理削除](learning/learning-record-delete.md)のAPIと画面は main に入っている。[アカウント削除](learning/account-delete.md)のサーバー側を本変更で実装し、PostgreSQL 16の実DBで確認した。画面、任意PRの単体削除、累積容量・頻度制限は未実装。既存の入力容量制限と、今後の累積容量・頻度制限を区別する | 順序9 |
+| 6. 削除・全体利用上限・公開前確認 | [学習記録の物理削除](learning/learning-record-delete.md)のAPIと画面は main に入っている。[アカウント削除](learning/account-delete.md)のサーバー側は PR #117 で main に入っている。画面は [アカウント削除の画面](learning/account-delete-screen.md) を本変更で実装し、Vitest と Playwright の E2E で確認した。任意PRの単体削除、累積容量・頻度制限は未実装。既存の入力容量制限と、今後の累積容量・頻度制限を区別する | 順序9 |
 
 [PR #28](https://github.com/kushima-takeshi/code-learning-companion/pull/28)（連携トークン認証付きの学習記録保存・詳細取得API）は origin/main の `f51f8b0` でマージ済み。当時の origin/main（`32eba97`）から `codex/learning-record-save-detail-api` を作成し、既存の未コミットのレビュー引き継ぎメモは保全して引き継いだ。ユーザーは保存・詳細取得APIの契約に合意し、そのPR単位で直接実装・検証・コミット・プッシュ・PR作成まで進め、途中の実装や確認をユーザーへ振らないよう依頼した。その許可はPR #28の範囲に限る。[PR #30](https://github.com/kushima-takeshi/code-learning-companion/pull/30)（説明の型）もマージ済みで、機能の現在地は変えていない。[PR #29](https://github.com/kushima-takeshi/code-learning-companion/pull/29)（再接続のサーバー処理）は origin/main の `943c4eb` でマージ済み。範囲は保存先・開始／状態取得／完了／やり直しAPI・一覧成功との連携・排他制御・未完了24時間の拒否。ユーザーはそのPR単位で設計・直接実装・実DB検証・小さなコミット・プッシュ・PR作成まで任せ、途中の実装や確認をユーザーへ振らず進めるよう依頼した。その許可はPR #29の範囲に限る。作業ブランチは `f51f8b0` から `codex/connection-reconnect-api` を作成し、未追跡の説明画像`output/`は保全し、コミット対象に含めなかった。接続画面・MCP・定期整理・ブロック2全体の完了は後続とする。
 
 ## 次の一手
+
+ブロック6 アカウント削除・画面（2026-12-22 合意）
+
+- 決めたこと: ログイン中ホームの最下部（「復習通知のメール」の下）にアカウント削除欄を置く。確認欄で全データ・設定・接続の復元不可を示し、ユーザー名（`user.github_login`）の完全一致入力を必須にしてから `POST /web/account/delete` を呼ぶ。204 成功後は未ログインのホームへ切り替え、「アカウントを削除しました」を表示する。
+- 理由: PR #117 のアカウント削除 API を画面から安全に使えるようにするため。学習記録1件の削除より影響が大きいため、誤操作防止として確認用の文字入力を入れる。
+- 触る場所: アカウント削除の API クライアント、アカウント削除コンポーネント、`frontend/src/App.tsx`、Vitest、Playwright E2E（1280×900 等倍動画）、`docs/mockups/`、仕様06・学習ノート・`docs/current-work.md`。
+- 危ない点: 確認中・送信中はホームの他操作を無効にし、二重送信も止める。失敗時（500・通信失敗）は画面にとどまり確認欄の下へ日本語でエラーを出す。401 は既存どおり未ログイン画面へ戻す。完了通知は `App` の状態で持ち、再読み込みでは残さない。
+
+画面側は本変更で実装した。Vitest 136件、`npm run build`、Playwright の E2E 3件が成功した。E2E は PostgreSQL・MinIO・Go・Vite の実スタックで、ホーム最下部へスクロールし、確認欄を開き、`e2e-account-delete` を入力して退会し、未ログインのホームに「アカウントを削除しました」が出て、再読み込みでは完了通知が残らず、退会したユーザーの `users`・`sessions`・`learning_records` が消え、終了・再開用ユーザーは残ることを確認した。動画は 1280×900 の等倍。サーバー側 API は PR #117 で main に入っている。Playwright を CI へ載せる作業、履歴一覧の「終了」表示のブラウザ確認、ブロック4の詳細画面（PR #80）の実サーバー確認は残る。任意PRの単体削除は別枠。
 
 ブロック6 アカウント削除・サーバー（2026-12-21 合意）
 
@@ -39,7 +48,7 @@
 - 触る場所: マイグレーション 000013、アカウント削除のハンドラ・サービス・ルーター、S3 削除呼び出し、実 DB テスト、仕様06・学習ノート・`docs/current-work.md`（画面は次の PR）。
 - 危ない点: 再接続履歴があるユーザーの退会で外部キー違反にならないか実 DB で確認する。S3 削除失敗時はログ記録のみ（孤立回収は将来対応）と仕様06に明記する。退会後に既存 MCP トークン・他端末セッションが 401、メール確認リンクが無効、同 GitHub アカウント再ログインで新規ユーザーになることをテストで押さえる。
 
-サーバー側は本変更で実装した。PostgreSQL 16の実DBで、000013のup/down/up、再接続履歴つき退会、全本人データ削除と他ユーザー残存、Cookie削除、S3ベストエフォート、退会後のMCPトークン・他端末セッションの401、確認リンクの無効扱い、同一GitHub再ログインの新規ユーザー、日次通知との直列化（退会が先なら送らないこと、送信が先なら退会が送信完了まで待つこと）、未ログイン401、別オリジン403を確認した。`go vet ./...` と `go test ./...` は成功。Storage は偽の削除口で確認し、MinIO実体と画面は未確認。次の一手はアカウント削除の画面側PR。PlaywrightをCIへ載せる作業、履歴一覧の「終了」表示のブラウザ確認、ブロック4の詳細画面（PR #80）の実サーバー確認は残る。任意PRの単体削除は別枠。
+サーバー側は本変更で実装した。PostgreSQL 16の実DBで、000013のup/down/up、再接続履歴つき退会、全本人データ削除と他ユーザー残存、Cookie削除、S3ベストエフォート、退会後のMCPトークン・他端末セッションの401、確認リンクの無効扱い、同一GitHub再ログインの新規ユーザー、日次通知との直列化（退会が先なら送らないこと、送信が先なら退会が送信完了まで待つこと）、未ログイン401、別オリジン403を確認した。`go vet ./...` と `go test ./...` は成功。Storage は偽の削除口で確認し、MinIO実体と画面は未確認。サーバー側は PR #117 で main に入っている。画面側は上のアカウント削除・画面の変更で実装した。PlaywrightをCIへ載せる作業、履歴一覧の「終了」表示のブラウザ確認、ブロック4の詳細画面（PR #80）の実サーバー確認は残る。任意PRの単体削除は別枠。
 
 ブロック6 学習記録の削除・画面（2026-12-20 合意）
 
