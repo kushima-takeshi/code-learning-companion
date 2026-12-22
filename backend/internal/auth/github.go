@@ -66,6 +66,7 @@ func FetchGitHubUser(
 		return 0, "", "", "", fmt.Errorf("GitHub token request failed")
 	}
 	defer func() {
+		// FetchGitHubUser は GitHub 失敗を説明文の error で返す。Close 失敗も同じ形にする。
 		if closeErr := resp.Body.Close(); closeErr != nil && err == nil {
 			err = fmt.Errorf("close GitHub token response: %w", closeErr)
 		}

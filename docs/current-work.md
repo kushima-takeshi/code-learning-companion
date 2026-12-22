@@ -34,7 +34,7 @@
 
 backend の golangci-lint（2026-12-22）
 
-backend に `golangci-lint` v2.16.0 を入れ、CI の `backend` ジョブで `errcheck` / `staticcheck` / `rowserrcheck` / `sqlclosecheck` / `bodyclose` を回す。既存の Close / Rollback の error 未検査はコード側で直した。手元では `golangci-lint run ./...`、`go vet ./...`、`gofmt -l .`、`go test ./... -count=1` が成功。`mcp/` は対象外。製品の次の一手は変えていない。
+backend に `golangci-lint` v2.16.0 を入れ、CI の `backend` ジョブで `errcheck` / `staticcheck` / `rowserrcheck` / `sqlclosecheck` / `bodyclose` を回す。既存の Close / Rollback の error 未検査はコード側で直した。仕様レビューの3件は、`finishTx` が成功結果を Rollback 失敗で変えないこと、同じ helper を4パッケージに置くこと、GitHub Body Close 失敗の扱いを、コードコメントに判断・理由・却下案として残した。手元では `golangci-lint run ./...`、`go vet ./...`、`gofmt -l .`、`go test ./... -count=1` が成功。`mcp/` は対象外。製品の次の一手は変えていない。
 
 ブロック6 アカウント削除・サーバー（2026-12-21 合意）
 
