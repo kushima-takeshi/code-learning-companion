@@ -38,6 +38,20 @@ async function assertSeededSession(state: E2EState): Promise<void> {
   if (!deleteDetail.ok) {
     throw new Error(`用意した削除用学習記録の詳細が ${deleteDetail.status} になりました`)
   }
+
+  const accountMe = await fetch(`${base}/auth/me`, {
+    headers: { cookie: `session=${state.accountToken}` },
+  })
+  if (!accountMe.ok) {
+    throw new Error(`用意した退会用セッションで /auth/me が ${accountMe.status} になりました`)
+  }
+
+  const accountDetail = await fetch(`${base}/web/learning-records/${state.accountRecordId}`, {
+    headers: { cookie: `session=${state.accountToken}` },
+  })
+  if (!accountDetail.ok) {
+    throw new Error(`用意した退会用学習記録の詳細が ${accountDetail.status} になりました`)
+  }
 }
 
 export default async function globalSetup(): Promise<void> {
