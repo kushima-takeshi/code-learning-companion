@@ -50,7 +50,7 @@ func (c *Client) fetchFileContent(
 	repo string,
 	filename string,
 	headSHA string,
-) (content *string, status string, err error) {
+) (*string, string, error) {
 	pathParts := strings.Split(filename, "/")
 	for i, part := range pathParts {
 		pathParts[i] = url.PathEscape(part)
@@ -81,11 +81,7 @@ func (c *Client) fetchFileContent(
 	if err != nil {
 		return nil, "", ErrGitHubUnavailable
 	}
-	defer func() {
-		if closeErr := resp.Body.Close(); closeErr != nil && err == nil {
-			err = ErrGitHubUnavailable
-		}
-	}()
+	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, "not_found", nil

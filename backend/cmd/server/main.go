@@ -36,11 +36,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer func() {
-		if err := database.Close(); err != nil {
-			log.Printf("close database: %v", err)
-		}
-	}()
+	defer database.Close()
 
 	objectStorage := storage.New(
 		cfg.S3Endpoint,

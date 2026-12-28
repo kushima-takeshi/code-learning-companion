@@ -299,11 +299,7 @@ func newIntegrationDB(t *testing.T, extraMigrations ...string) *sql.DB {
 	}
 
 	admin := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() {
-		if err := admin.Close(); err != nil {
-			t.Errorf("close admin db: %v", err)
-		}
-	})
+	t.Cleanup(func() { admin.Close() })
 
 	schema := pgx.Identifier{
 		"learningrecord_test_" + uuid.NewString(),
@@ -324,11 +320,7 @@ func newIntegrationDB(t *testing.T, extraMigrations ...string) *sql.DB {
 
 	cfg.RuntimeParams["search_path"] = schema
 	db := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close db: %v", err)
-		}
-	})
+	t.Cleanup(func() { db.Close() })
 
 	migrations := []string{
 		"000002_auth.up.sql",

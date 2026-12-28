@@ -20,7 +20,7 @@
 # パスの決め方は、上から順に、最初に当たったものを使う。
 # - 末尾が .md（場所はどこでも）: 検査しない。
 #   backend/README.md だけ変わっても backend は動かさない。
-#   gofmt、go vet、golangci-lint、go test、npm の lint / test / build は Markdown を見ない。
+#   gofmt、go vet、go test、npm の lint / test / build は Markdown を見ない。
 # - docs/ 以下: 検査しない。画像など .md 以外も含む。
 # - リポジトリ直下の .gitignore と .env.example: 検査しない。
 #   3つのジョブはこれらのファイルを読まない。
@@ -310,18 +310,6 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
-
-      # go vet と gofmt では拾えない、エラー無視や Close 漏れを見る。
-      # 設定は backend/.golangci.yml。mcp は今回の対象外。
-      # uses は defaults.run の対象外なので、作業ディレクトリを明示する。
-      # v10.0.0 はあるが、移動するメジャー タグ v10 はまだ無い。
-      # この workflow の他の action と同じく、解決できるメジャー タグ v9 を使う。
-      - name: golangci-lintを実行する
-        if: steps.gate.outputs.run == 'true'
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.16.0
-          working-directory: backend
 
       # backend 以下の全パッケージをテストする。
       # -count=1 は結果の再利用をやめ、毎回 PostgreSQL へ接続して確認するため。

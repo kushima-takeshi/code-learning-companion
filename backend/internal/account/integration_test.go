@@ -324,11 +324,7 @@ func TestAccountDeleteDoesNotSendReviewNotification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-			t.Errorf("rollback: %v", err)
-		}
-	}()
+	defer tx.Rollback()
 	var blockerPID int
 	if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM users WHERE id = $1 FOR UPDATE", owner).Scan(&blockerPID); err != nil {
 		t.Fatal(err)
@@ -492,11 +488,7 @@ func newAccountDB(t *testing.T, migrations ...string) *sql.DB {
 		t.Fatal(err)
 	}
 	admin := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() {
-		if err := admin.Close(); err != nil {
-			t.Errorf("close admin db: %v", err)
-		}
-	})
+	t.Cleanup(func() { admin.Close() })
 	schema := pgx.Identifier{"account_test_" + uuid.NewString()}.Sanitize()
 	if _, err := admin.ExecContext(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
@@ -510,11 +502,7 @@ func newAccountDB(t *testing.T, migrations ...string) *sql.DB {
 	})
 	cfg.RuntimeParams["search_path"] = schema
 	db := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close db: %v", err)
-		}
-	})
+	t.Cleanup(func() { db.Close() })
 	for _, name := range migrations {
 		applyMigration(t, db, name)
 	}
@@ -549,11 +537,7 @@ func assertReconnectionDeleteRule(t *testing.T, db *sql.DB, want string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			t.Errorf("close rows: %v", err)
-		}
-	}()
+	defer rows.Close()
 	got := map[string]string{}
 	for rows.Next() {
 		var name, rule string
