@@ -16,9 +16,13 @@ export const e2eTheme = "E2Eの復習終了"
 export const e2ePrompt = "末尾に要素を足すと、元の配列はどうなるか"
 export const e2eDeleteTheme = "E2Eの学習記録削除"
 export const e2eDeletePrompt = "削除確認用の問題文"
+export const e2eAccountLogin = "e2e-account-delete"
+export const e2eAccountDisplayName = "E2E退会"
+export const e2eAccountTheme = "E2Eのアカウント削除"
 
 // GitHubのユーザーIDは正の整数。負の固定値にして、実在のアカウントとぶつからないようにする。
 const e2eGitHubUserID = -900000000108
+const e2eAccountGitHubUserID = -900000000117
 
 export type E2EState = {
   token: string
@@ -29,6 +33,11 @@ export type E2EState = {
   deleteRecordId: string
   deleteTheme: string
   deleteCreatedAt: string
+  accountToken: string
+  accountUserId: string
+  accountLogin: string
+  accountDisplayName: string
+  accountRecordId: string
 }
 
 export function statePath(): string {
@@ -71,8 +80,8 @@ export async function withDatabase<T>(run: (client: Client) => Promise<T>): Prom
 export async function deleteE2EUser(): Promise<void> {
   await withDatabase(async (client) => {
     await client.query(
-      "DELETE FROM users WHERE github_login = $1 OR github_user_id = $2",
-      [e2eLogin, e2eGitHubUserID],
+      "DELETE FROM users WHERE github_login IN ($1, $2) OR github_user_id IN ($3, $4)",
+      [e2eLogin, e2eAccountLogin, e2eGitHubUserID, e2eAccountGitHubUserID],
     )
   })
 }
@@ -96,10 +105,11 @@ export async function seedE2EUser(): Promise<E2EState> {
     },
   ]
 
+  const accountSession = sessionToken()
   const state = await withDatabase(async (client) => {
     await client.query(
-      "DELETE FROM users WHERE github_login = $1 OR github_user_id = $2",
-      [e2eLogin, e2eGitHubUserID],
+      "DELETE FROM users WHERE github_login IN ($1, $2) OR github_user_id IN ($3, $4)",
+      [e2eLogin, e2eAccountLogin, e2eGitHubUserID, e2eAccountGitHubUserID],
     )
     const user = await client.query<{ id: string }>(
       `INSERT INTO users (github_user_id, github_login, display_name)
@@ -143,6 +153,35 @@ export async function seedE2EUser(): Promise<E2EState> {
       throw new Error("E2Eの削除用学習記録を作成できませんでした")
     }
 
+    // アカウント削除は本人行ごと消す。終了・再開と学習記録削除のユーザーとは分ける。
+    const accountUser = await client.query<{ id: string }>(
+      `INSERT INTO users (github_user_id, github_login, display_name)
+       VALUES ($1, $2, $3)
+       RETURNING id`,
+      [e2eAccountGitHubUserID, e2eAccountLogin, e2eAccountDisplayName],
+    )
+    const accountUserId = accountUser.rows[0]?.id
+    if (!accountUserId) {
+      throw new Error("E2Eの退会用ユーザーを作成できませんでした")
+    }
+
+    await client.query(
+      `INSERT INTO sessions (user_id, token_hash, expires_at)
+       VALUES ($1, $2, now() + interval '2 hours')`,
+      [accountUserId, accountSession.hash],
+    )
+
+    const accountRecord = await client.query<{ id: string }>(
+      `INSERT INTO learning_records (user_id, request_id, theme, questions, created_at)
+       VALUES ($1, $2, $3, $4::jsonb, now())
+       RETURNING id`,
+      [accountUserId, randomUUID(), e2eAccountTheme, JSON.stringify(deleteQuestions)],
+    )
+    const accountRecordId = accountRecord.rows[0]?.id
+    if (!accountRecordId) {
+      throw new Error("E2Eの退会用学習記録を作成できませんでした")
+    }
+
     return {
       token,
       recordId,
@@ -152,6 +191,11 @@ export async function seedE2EUser(): Promise<E2EState> {
       deleteRecordId,
       deleteTheme: e2eDeleteTheme,
       deleteCreatedAt: deleteCreatedAt.toISOString(),
+      accountToken: accountSession.token,
+      accountUserId,
+      accountLogin: e2eAccountLogin,
+      accountDisplayName: e2eAccountDisplayName,
+      accountRecordId,
     }
   })
 

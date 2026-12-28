@@ -276,7 +276,7 @@ hash := sha256.Sum256([]byte(secret))
 err := tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id = $1 FOR UPDATE", userID).Scan(&lockedID)
 ```
 
-場所: `backend/internal/account/service.go` の `DeleteAccount`。HTTPは `backend/internal/account/handler.go` の `Handler.delete`。説明は [アカウント削除](account-delete.md)。
+場所: `backend/internal/account/service.go` の `DeleteAccount`。HTTPは `backend/internal/account/handler.go` の `Handler.delete`。画面は `frontend/src/account/AccountDeleteSection.tsx` の `AccountDeleteSection`。説明は [アカウント削除](account-delete.md) と [アカウント削除の画面](account-delete-screen.md)。
 
 ## E2Eのセッション
 
