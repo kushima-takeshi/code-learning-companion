@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -186,6 +187,31 @@ func TestDeletePRSnapshotHTTPIntegration(t *testing.T) {
 			t.Fatalf("other snapshot = %d %s", res.Code, res.Body)
 		}
 	})
+}
+
+func TestDeletePRSnapshotSkipsEmptyAndDuplicateKeys(t *testing.T) {
+	app := newDeleteApp(t, true)
+	owner := insertDeleteUser(t, app.db, 30, "owner")
+	cookie := insertDeleteSession(t, app.db, owner, time.Now().Add(time.Hour))
+	id, want := insertDeleteSnapshot(t, app.db, app.store, owner, "shared", 1)
+	if _, err := app.db.Exec(`
+		UPDATE pr_snapshots
+		SET changed_files = changed_files || jsonb_build_array(
+			jsonb_build_object('content_key', ''),
+			jsonb_build_object('content_key', body_key)
+		)
+		WHERE id = $1
+	`, id); err != nil {
+		t.Fatal(err)
+	}
+
+	checkDeleteNoContent(t, postSnapshotDelete(app.mux, id, snapshotDeleteOrigin, "", cookie))
+	got := app.store.deletedKeys()
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("deleted keys = %q, want %q", got, want)
+	}
 }
 
 func TestDeletePRSnapshotStorageFailureKeepsRowAndRetries(t *testing.T) {
