@@ -29,9 +29,9 @@ stateDiagram-v2
 3. `handler_delete.go:Handler.delete` は本文を読まない。パスのIDがUUIDでなければ400 `invalid_snapshot_id`。本人IDとIDを `delete.go:Service.Delete` へ渡す。
 4. `Service.Delete` は Read Committed のトランザクションを始める。`delete.go:lockAndCollectSnapshotKeys` が `pr_snapshots` を `id` と `user_id` で `FOR UPDATE` する。0件なら `ErrSnapshotNotFound`。ハンドラは404 `snapshot_not_found` にする。
 5. ロックできたあと、5つのキー、`changed_files` の `content_key`、そのスナップショットの `conversation_uploads.object_key` を集める。空文字と重複は捨てる。JSON が壊れていれば Storage も行も消さず500。
-6. `delete.go:Service.deleteObjects` が集めたキーを1件ずつ `storage/s3.go:Storage.Delete` する。Storage が無い、または1件でも失敗したときは、残りのキーも試し、行は残して500 `internal_error` を返す。
+6. `delete.go:Service.deleteObjects` が集めたキーを1件ずつ `storage/s3.go:Storage.Delete` する。Storage が無い、または1件でも失敗したときは、残りのキーも試し、行は残して500 `internal_error` を返す。失敗したキーは、スナップショットID付きで1件ずつログに残す。
 7. Storage が全部成功したあと、同じトランザクションで `DELETE FROM pr_snapshots` する。`conversation_uploads` は [000003](../../backend/migrations/000003_pr_import.up.sql) の `ON DELETE CASCADE` で消える。削除件数が1でなければ成功にせず404。
-8. コミット後、ハンドラは204 No Content を返す。`Cache-Control: no-store` はルート登録時に付ける。DB障害は500。このとき行は残る。
+8. コミット後、ハンドラは204 No Content を返す。`Cache-Control: no-store` はルート登録時に付ける。DB障害は500。このとき行は残る。500の原因はスナップショットID付きでログに残す。204・400・401・403・404ではログを出さない。
 9. アカウント削除は `account/service.go:Service.DeleteAccount` が `users` 行を `FOR UPDATE` し、CASCADE でスナップショットを消す。この削除はユーザー行をロックしない。先に確定した方が行を消し、後着は行が無ければ404、セッションも消えていれば401になる。
 
 消えるのは選んだ `pr_snapshots` の行と、その行に付いた `conversation_uploads`、対応する Storage オブジェクト。`learning_records` は消えない。
@@ -63,7 +63,7 @@ Storage キーの例: スナップショットが `a/body.md` などを持ち、
 | `Handler.delete` | UUIDを検証して削除を依頼する | 本人ID、パスのID | 204、または400・404・500 | サービスを通じてスナップショット |
 | `Service.Delete` | 本人の行をロックし、Storageのあと行を消す | 本人ID、スナップショットID | `nil`、`ErrSnapshotNotFound`、またはエラー | `pr_snapshots`。会話は CASCADE。Storage |
 | `lockAndCollectSnapshotKeys` | 所有者条件でロックし、キーを集める | トランザクション、本人ID、スナップショットID | キー一覧、`ErrSnapshotNotFound`、またはエラー | なし |
-| `Service.deleteObjects` | ロック中にオブジェクトを消す | キー一覧 | `nil`、または `ErrStorageUnavailable` | Storage。失敗時も行は消さない |
+| `Service.deleteObjects` | ロック中にオブジェクトを消す | スナップショットID、キー一覧 | `nil`、または `ErrStorageUnavailable` | Storage。失敗時も行は消さない。失敗はログへ出す |
 | `Storage.Delete` | 1キーのオブジェクトを消す | キー | 成功またはエラー | バケット上のオブジェクト |
 
 ## なぜそうしたか
@@ -77,6 +77,7 @@ Storage キーの例: スナップショットが `a/body.md` などを持ち、
 - `changed_files` が壊れていれば消さない。キーを読めないまま消すと、本文の場所が分からなくなる。
 - すでに無いオブジェクトは成功にする。DB が最後に失敗したあとの再試行で、消したファイルが無いことを失敗にしない。
 - 1件の Storage 削除が失敗しても、残りのキーは続けて消す。最初の失敗で止めても再試行はできるが、止めると、まだ消せる本文や会話が再試行まで残る。
+- 500の原因はログに残す。応答は `internal_error` のままなので、Storage 失敗か DB 失敗かはログで見分ける。会話や本文、トークン、Cookie は出さない。
 
 ロックと削除の SQL は次のとおり。
 
