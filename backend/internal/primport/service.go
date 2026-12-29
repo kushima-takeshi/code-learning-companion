@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"io"
+	"log"
 
 	"github.com/kushima-takeshi/code-learning-companion/backend/internal/github"
 	"github.com/kushima-takeshi/code-learning-companion/backend/internal/storage"
@@ -23,6 +24,7 @@ type Service struct {
 	db     *sql.DB
 	github prFetcher
 	store  objectStore
+	logf   func(string, ...any)
 }
 
 func New(
@@ -34,5 +36,14 @@ func New(
 		db:     db,
 		github: githubClient,
 		store:  store,
+		logf:   log.Printf,
 	}
+}
+
+func (s *Service) printf(format string, args ...any) {
+	if s.logf != nil {
+		s.logf(format, args...)
+		return
+	}
+	log.Printf(format, args...)
 }

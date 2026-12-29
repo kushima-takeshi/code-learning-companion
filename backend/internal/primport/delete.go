@@ -18,7 +18,11 @@ type snapshotFiles []struct {
 
 // Delete removes one owned snapshot. The owner row is locked first, Storage
 // objects are deleted next, and the DB rows are deleted last.
-func (s *Service) Delete(ctx context.Context, userID, snapshotID string) error {
+func (s *Service) Delete(ctx context.Context, userID, snapshotID string) (err error) {
+	defer func() {
+		s.logDeleteError(snapshotID, err)
+	}()
+
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return fmt.Errorf("begin PR snapshot delete: %w", err)
@@ -29,7 +33,7 @@ func (s *Service) Delete(ctx context.Context, userID, snapshotID string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.deleteObjects(ctx, keys); err != nil {
+	if err := s.deleteObjects(ctx, snapshotID, keys); err != nil {
 		return err
 	}
 
@@ -50,6 +54,13 @@ func (s *Service) Delete(ctx context.Context, userID, snapshotID string) error {
 		return fmt.Errorf("commit PR snapshot delete: %w", err)
 	}
 	return nil
+}
+
+func (s *Service) logDeleteError(snapshotID string, err error) {
+	if err == nil || errors.Is(err, ErrSnapshotNotFound) || errors.Is(err, ErrStorageUnavailable) {
+		return
+	}
+	s.printf("pr snapshot delete: snapshot %s: %v", snapshotID, err)
 }
 
 func lockAndCollectSnapshotKeys(ctx context.Context, tx *sql.Tx, userID, snapshotID string) ([]string, error) {
@@ -115,16 +126,18 @@ func lockAndCollectSnapshotKeys(ctx context.Context, tx *sql.Tx, userID, snapsho
 	return keys, nil
 }
 
-func (s *Service) deleteObjects(ctx context.Context, keys []string) error {
+func (s *Service) deleteObjects(ctx context.Context, snapshotID string, keys []string) error {
 	if len(keys) == 0 {
 		return nil
 	}
 	if s.store == nil {
+		s.printf("pr snapshot delete: snapshot %s storage is not configured", snapshotID)
 		return fmt.Errorf("%w: storage is not configured", ErrStorageUnavailable)
 	}
 	var failed error
 	for _, key := range keys {
 		if err := s.store.Delete(ctx, key); err != nil {
+			s.printf("pr snapshot delete: snapshot %s failed to delete object %q: %v", snapshotID, key, err)
 			failed = fmt.Errorf("%w: %v", ErrStorageUnavailable, err)
 		}
 	}
