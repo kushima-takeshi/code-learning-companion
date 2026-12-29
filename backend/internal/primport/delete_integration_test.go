@@ -1,11 +1,13 @@
 package primport
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,10 +43,11 @@ var snapshotDeleteMigrations = []string{
 }
 
 type deleteStore struct {
-	mu      sync.Mutex
-	objects map[string]struct{}
-	deleted []string
-	failKey string
+	mu       sync.Mutex
+	objects  map[string]struct{}
+	deleted  []string
+	failKey  string
+	failKeys map[string]error
 }
 
 func (s *deleteStore) Put(context.Context, string, io.Reader, string) error {
@@ -55,6 +58,9 @@ func (s *deleteStore) Delete(_ context.Context, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.deleted = append(s.deleted, key)
+	if err, ok := s.failKeys[key]; ok {
+		return err
+	}
 	if s.failKey != "" && key == s.failKey {
 		return errors.New("s3 unavailable")
 	}
@@ -258,6 +264,104 @@ func TestDeletePRSnapshotWithoutStorageKeepsRow(t *testing.T) {
 	if countDeleteRows(t, app.db, "pr_snapshots", "id", id) != 1 {
 		t.Fatal("missing storage must keep the snapshot")
 	}
+}
+
+func TestDeletePRSnapshotStorageFailureLogsEachKey(t *testing.T) {
+	app := newDeleteApp(t, true)
+	owner := insertDeleteUser(t, app.db, 37, "owner")
+	cookie := insertDeleteSession(t, app.db, owner, time.Now().Add(time.Hour))
+	id, keys := insertDeleteSnapshot(t, app.db, app.store, owner, "logfail", 1)
+	app.store.failKeys = map[string]error{
+		keys[0]: errors.New("body delete failed"),
+		keys[6]: errors.New("conversation delete failed"),
+	}
+	logs := captureDeleteLogs(app)
+
+	checkDeleteError(t, postSnapshotDelete(app.mux, id, snapshotDeleteOrigin, "", cookie), http.StatusInternalServerError, "internal_error")
+	got := logs.String()
+	for _, want := range []string{
+		"pr snapshot delete: snapshot " + id + " failed to delete object \"" + keys[0] + "\": body delete failed",
+		"pr snapshot delete: snapshot " + id + " failed to delete object \"" + keys[6] + "\": conversation delete failed",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("storage failure log = %q, want %q", got, want)
+		}
+	}
+	if strings.Contains(got, cookie.Value) {
+		t.Fatal("storage failure log must not include the session cookie")
+	}
+}
+
+func TestDeletePRSnapshotWithoutStorageLogsCause(t *testing.T) {
+	app := newDeleteApp(t, false)
+	owner := insertDeleteUser(t, app.db, 38, "owner")
+	cookie := insertDeleteSession(t, app.db, owner, time.Now().Add(time.Hour))
+	id, _ := insertDeleteSnapshot(t, app.db, nil, owner, "lognostore", 1)
+	logs := captureDeleteLogs(app)
+
+	checkDeleteError(t, postSnapshotDelete(app.mux, id, snapshotDeleteOrigin, "", cookie), http.StatusInternalServerError, "internal_error")
+	want := "pr snapshot delete: snapshot " + id + " storage is not configured"
+	if !strings.Contains(logs.String(), want) {
+		t.Fatalf("missing storage log = %q, want %q", logs.String(), want)
+	}
+}
+
+func TestDeletePRSnapshotDatabaseFailureLogsCause(t *testing.T) {
+	app := newDeleteApp(t, true)
+	owner := insertDeleteUser(t, app.db, 39, "owner")
+	cookie := insertDeleteSession(t, app.db, owner, time.Now().Add(time.Hour))
+	id, _ := insertDeleteSnapshot(t, app.db, app.store, owner, "logdb", 1)
+	if _, err := app.db.Exec(`
+		CREATE FUNCTION fail_snapshot_delete_log() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			RAISE EXCEPTION 'injected snapshot delete failure';
+		END;
+		$$;
+		CREATE TRIGGER fail_snapshot_delete_log
+		BEFORE DELETE ON pr_snapshots
+		FOR EACH ROW
+		EXECUTE FUNCTION fail_snapshot_delete_log();
+	`); err != nil {
+		t.Fatal(err)
+	}
+	logs := captureDeleteLogs(app)
+
+	checkDeleteError(t, postSnapshotDelete(app.mux, id, snapshotDeleteOrigin, "", cookie), http.StatusInternalServerError, "internal_error")
+	got := logs.String()
+	if !strings.Contains(got, "pr snapshot delete: snapshot "+id+":") ||
+		!strings.Contains(got, "delete PR snapshot") ||
+		!strings.Contains(got, "injected snapshot delete failure") {
+		t.Fatalf("database failure log = %q", got)
+	}
+	if strings.Contains(got, "failed to delete object") {
+		t.Fatalf("database failure was logged as a storage failure: %q", got)
+	}
+	if strings.Contains(got, cookie.Value) {
+		t.Fatal("database failure log must not include the session cookie")
+	}
+}
+
+func TestDeletePRSnapshotExpectedResponsesDoNotLog(t *testing.T) {
+	app := newDeleteApp(t, true)
+	owner := insertDeleteUser(t, app.db, 40, "owner")
+	cookie := insertDeleteSession(t, app.db, owner, time.Now().Add(time.Hour))
+	id, _ := insertDeleteSnapshot(t, app.db, app.store, owner, "nolog", 1)
+	logs := captureDeleteLogs(app)
+
+	checkDeleteError(t, postSnapshotDelete(app.mux, id, snapshotDeleteOrigin, "", nil), http.StatusUnauthorized, "unauthorized")
+	checkDeleteError(t, postSnapshotDelete(app.mux, id, snapshotOtherOrigin, "", cookie), http.StatusForbidden, "cross_origin_forbidden")
+	checkDeleteError(t, postSnapshotDelete(app.mux, "bad-id", snapshotDeleteOrigin, "", cookie), http.StatusBadRequest, "invalid_snapshot_id")
+	checkDeleteError(t, postSnapshotDelete(app.mux, uuid.NewString(), snapshotDeleteOrigin, "", cookie), http.StatusNotFound, "snapshot_not_found")
+	checkDeleteNoContent(t, postSnapshotDelete(app.mux, id, snapshotDeleteOrigin, "", cookie))
+	if logs.Len() != 0 {
+		t.Fatalf("expected responses wrote logs: %q", logs.String())
+	}
+}
+
+func captureDeleteLogs(app *deleteApp) *bytes.Buffer {
+	var logs bytes.Buffer
+	app.service.logf = log.New(&logs, "", 0).Printf
+	return &logs
 }
 
 func TestDeletePRSnapshotRetriesWhenObjectsAreAlreadyGone(t *testing.T) {
