@@ -280,6 +280,32 @@ func TestDeletePRSnapshotRetriesAfterDatabaseFailure(t *testing.T) {
 	}
 }
 
+func TestDeletePRSnapshotBrokenChangedFilesKeepsRowAndStorage(t *testing.T) {
+	app := newDeleteApp(t, true)
+	owner := insertDeleteUser(t, app.db, 35, "owner")
+	cookie := insertDeleteSession(t, app.db, owner, time.Now().Add(time.Hour))
+	id, keys := insertDeleteSnapshot(t, app.db, app.store, owner, "broken", 1)
+	if _, err := app.db.Exec(`
+		UPDATE pr_snapshots SET changed_files = '{"broken":true}'::jsonb WHERE id = $1
+	`, id); err != nil {
+		t.Fatal(err)
+	}
+
+	checkDeleteError(t, postSnapshotDelete(app.mux, id, snapshotDeleteOrigin, "", cookie), http.StatusInternalServerError, "internal_error")
+	if countDeleteRows(t, app.db, "pr_snapshots", "id", id) != 1 ||
+		countDeleteRows(t, app.db, "conversation_uploads", "pr_snapshot_id", id) != 1 {
+		t.Fatal("broken changed_files must keep the snapshot and conversation")
+	}
+	if deleted := app.store.deletedKeys(); len(deleted) != 0 {
+		t.Fatalf("unexpected Storage.Delete calls for broken changed_files: %v", deleted)
+	}
+	for _, key := range keys {
+		if !app.store.has(key) {
+			t.Fatalf("broken changed_files must keep storage object %q", key)
+		}
+	}
+}
+
 func TestDeletePRSnapshotConcurrentDeletes(t *testing.T) {
 	app := newDeleteApp(t, true)
 	owner := insertDeleteUser(t, app.db, 41, "owner")
