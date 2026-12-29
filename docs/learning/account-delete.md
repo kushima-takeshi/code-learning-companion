@@ -136,4 +136,4 @@ account.NewHandler(account.New(database, objectStorage)).RegisterRoutes(
 
 ## 未決
 
-画面の退会確認は [アカウント削除の画面](account-delete-screen.md)。任意PRの単体削除、累積容量・頻度制限、Storage の孤立オブジェクト回収は別枠。同じ `request_id` の再送で学習記録が戻ることの防止は、アカウント削除の対象外。このAPIはセッションがあれば呼べる。
+画面の退会確認は [アカウント削除の画面](account-delete-screen.md)。取り込んだ公開PRの1件削除は [取り込んだ公開PRの削除](pr-snapshot-delete.md)。画面は未実装。累積容量・頻度制限、Storage の孤立オブジェクト回収は別枠。同じ `request_id` の再送で学習記録が戻ることの防止は、アカウント削除の対象外。このAPIはセッションがあれば呼べる。Storage を先に消して失敗時に行を残す扱いは、1件削除だけの判断であり、この退会の「DBを先に消し、Storage失敗はログのみで204」は変えない。
