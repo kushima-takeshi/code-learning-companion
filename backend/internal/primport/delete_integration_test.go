@@ -121,6 +121,14 @@ func TestDeletePRSnapshotHTTPIntegration(t *testing.T) {
 		countDeleteRows(t, app.db, "pr_snapshots", "id", otherID) != 1 {
 		t.Fatal("rejected deletes changed stored rows")
 	}
+	if keys := app.store.deletedKeys(); len(keys) != 0 {
+		t.Fatalf("rejected requests called Storage.Delete for keys %q", keys)
+	}
+	for _, key := range append(deletedKeys, otherKeys...) {
+		if !app.store.has(key) {
+			t.Fatalf("Storage object %q missing after rejected deletes", key)
+		}
+	}
 
 	t.Run("delete_own_snapshot", func(t *testing.T) {
 		checkDeleteNoContent(t, postSnapshotDelete(app.mux, deletedID, snapshotDeleteOrigin, "", cookie))
