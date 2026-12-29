@@ -139,7 +139,7 @@ row := tx.QueryRowContext(ctx, query, userID, oldID)
 token, err := scanToken(row)
 ```
 
-場所: `backend/internal/connectiontoken/reconnect.go` の `lockTarget`。同じロックは `lockReconnect` と `activeReplacement`。開始は [再接続の開始](reconnect-start.md)。学習記録の削除も、本人の行をこのロックで取ってから消す。場所は `backend/internal/learningrecord/delete.go` の `deleteLearningRecord`。流れは [学習記録の削除](learning-record-delete.md)。
+場所: `backend/internal/connectiontoken/reconnect.go` の `lockTarget`。同じロックは `lockReconnect` と `activeReplacement`。開始は [再接続の開始](reconnect-start.md)。学習記録の削除も、本人の行をこのロックで取ってから消す。場所は `backend/internal/learningrecord/delete.go` の `deleteLearningRecord`。流れは [学習記録の削除](learning-record-delete.md)。取り込んだ公開PRの削除は、本人の `pr_snapshots` 行をこのロックで取ってから Storage と行を消す。場所は `backend/internal/primport/delete.go` の `lockAndCollectSnapshotKeys`。流れは [取り込んだ公開PRの削除](pr-snapshot-delete.md)。
 
 ## COALESCE / LEAST
 
@@ -267,6 +267,19 @@ hash := sha256.Sum256([]byte(secret))
 ```
 
 場所: `backend/internal/connectiontoken/service.go` の `issueToken`。画面に出すのは `frontend/src/connection/ConnectionSection.tsx` の `ConnectionSection`。説明は [接続画面](connection-screen.md)。
+
+## 取り込み済みPRの削除
+
+本人が選んだ `pr_snapshots` 1件と、その行に付いた会話、対応する Storage のファイルを消す操作。学習記録は消さない。画面は未実装。
+
+```sql
+SELECT body_key, diff_key, files_key, commits_key, review_comments_key, changed_files
+FROM pr_snapshots
+WHERE id = $1 AND user_id = $2
+FOR UPDATE;
+```
+
+場所: `backend/internal/primport/delete.go` の `Service.Delete`。HTTPは `backend/internal/primport/handler_delete.go` の `Handler.delete`。説明は [取り込んだ公開PRの削除](pr-snapshot-delete.md)。
 
 ## アカウント削除
 

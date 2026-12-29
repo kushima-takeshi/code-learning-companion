@@ -130,6 +130,9 @@ func main() {
 		"GET /pr-snapshots/{id}",
 		authHandler.RequireAuth(http.HandlerFunc(importHandler.Get)),
 	)
+	if err := importHandler.RegisterDeleteRoute(mux, authHandler.RequireAPIAuth, cfg.CORSOrigin); err != nil {
+		log.Fatalf("initialize PR snapshot deletion: %v", err)
+	}
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
