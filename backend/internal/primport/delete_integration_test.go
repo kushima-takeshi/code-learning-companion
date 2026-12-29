@@ -43,7 +43,7 @@ type deleteStore struct {
 	mu      sync.Mutex
 	objects map[string]struct{}
 	deleted []string
-	fail    error
+	failKey string
 }
 
 func (s *deleteStore) Put(context.Context, string, io.Reader, string) error {
@@ -54,8 +54,8 @@ func (s *deleteStore) Delete(_ context.Context, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.deleted = append(s.deleted, key)
-	if s.fail != nil {
-		return s.fail
+	if s.failKey != "" && key == s.failKey {
+		return errors.New("s3 unavailable")
 	}
 	delete(s.objects, key)
 	return nil
@@ -193,7 +193,7 @@ func TestDeletePRSnapshotStorageFailureKeepsRowAndRetries(t *testing.T) {
 	owner := insertDeleteUser(t, app.db, 31, "owner")
 	cookie := insertDeleteSession(t, app.db, owner, time.Now().Add(time.Hour))
 	id, keys := insertDeleteSnapshot(t, app.db, app.store, owner, "fail", 1)
-	app.store.fail = errors.New("s3 unavailable")
+	app.store.failKey = keys[0]
 
 	checkDeleteError(t, postSnapshotDelete(app.mux, id, snapshotDeleteOrigin, "", cookie), http.StatusInternalServerError, "internal_error")
 	if countDeleteRows(t, app.db, "pr_snapshots", "id", id) != 1 ||
@@ -201,7 +201,16 @@ func TestDeletePRSnapshotStorageFailureKeepsRowAndRetries(t *testing.T) {
 		t.Fatal("storage failure must keep the snapshot and conversation")
 	}
 
-	app.store.fail = nil
+	if !app.store.has(keys[0]) {
+		t.Fatalf("failed object %q must remain", keys[0])
+	}
+	for _, key := range keys[1:] {
+		if app.store.has(key) {
+			t.Fatalf("storage failure on %q left object %q", keys[0], key)
+		}
+	}
+
+	app.store.failKey = ""
 	checkDeleteNoContent(t, postSnapshotDelete(app.mux, id, snapshotDeleteOrigin, "", cookie))
 	if countDeleteRows(t, app.db, "pr_snapshots", "id", id) != 0 {
 		t.Fatal("retry after storage recovery must delete the snapshot")
